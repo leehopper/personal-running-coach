@@ -1,0 +1,60 @@
+pre-commit:
+  parallel: true
+  commands:
+    dotnet-format:
+      root: "backend/"
+      glob: "*.cs"
+      run: dotnet format RunCoach.slnx --include {staged_files} --no-restore
+      stage_fixed: true
+    eval-cache-ttl-fix:
+      glob: "**/eval-cache/**/entry.json"
+      run: bash backend/tests/scripts/fix-eval-cache-ttl.sh
+      stage_fixed: true
+    eval-cache-dedup:
+      glob: "**/eval-cache/**"
+      run: bash backend/tests/scripts/clean-eval-cache-duplicates.sh
+    check-prompt-hashes:
+      glob: "backend/src/RunCoach.Api/Prompts/*.yaml"
+      run: bash backend/tests/scripts/check-prompt-hashes.sh
+    eslint:
+      root: "frontend/"
+      glob: "*.{ts,tsx}"
+      run: npx eslint --fix {staged_files}
+      stage_fixed: true
+    otel-cors-origin-wildcard-guard:
+      glob: "infra/otel/otel-collector-config.yaml"
+      run: python3 infra/otel/validate-cors-origins.py infra/otel/otel-collector-config.yaml
+    prettier:
+      root: "frontend/"
+      glob: "*.{ts,tsx,css,json}"
+      run: npx prettier --write {staged_files}
+      stage_fixed: true
+    check-contrast:
+      root: "frontend/"
+      glob: "{frontend/src/index.css,frontend/scripts/check-contrast.ts}"
+      run: npm run check-contrast
+
+commit-msg:
+  commands:
+    commitlint:
+      run: npx commitlint --edit {1}
+
+pre-push:
+  parallel: false
+  commands:
+    dotnet-build:
+      root: "backend/"
+      glob: "*.cs"
+      run: dotnet build RunCoach.slnx --no-restore
+    eval-cache-replay:
+      glob: "*.cs"
+      run: bash backend/tests/scripts/prepush-eval-check.sh
+    eval-cache-ttl-check:
+      run: bash backend/tests/scripts/check-eval-cache-ttl.sh
+    typescript-check:
+      root: "frontend/"
+      glob: "*.{ts,tsx}"
+      run: npx tsc --noEmit
+    codegen-check:
+      glob: "{backend/**/*.cs,backend/openapi/swagger.json,frontend/openapi-config.ts,frontend/orval.config.ts,frontend/package.json,frontend/scripts/codegen-prepend-header.mjs}"
+      run: cd frontend && npm run codegen:check

@@ -1,0 +1,58 @@
+
+name: Weekly SBOM Generation
+
+on:
+  schedule:
+    - cron: '25 6 * * 1'  # Monday 06:25 UTC
+  workflow_dispatch:        # Allow manual trigger for testing
+
+permissions:
+  contents: write  # Required for dependency-snapshot upload
+
+jobs:
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68  # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore .NET packages
+        run: dotnet restore backend/RunCoach.slnx
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install npm dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Generate SBOM (SPDX 2.3)
+        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26  # v0.24.2
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: sbom-spdx.json
+          dependency-snapshot: true   # Upload to GitHub Dependency Graph
+          upload-artifact: true
+          upload-artifact-retention: 90
+
+      - name: Generate SBOM (CycloneDX 1.6)
+        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26  # v0.24.2
+        with:
+          path: .
+          format: cyclonedx-json
+          artifact-name: sbom-cyclonedx.json
+          dependency-snapshot: false  # Already submitted in SPDX step
+          upload-artifact: true
+          upload-artifact-retention: 90

@@ -1,0 +1,50 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.DotSettings.user
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+*.pfx
+
+# Docker volumes
+pgdata/
+
+# Test results
+TestResults/
+coverage/
+
+# Eval results (generated outputs, not committed)
+eval-results/
+# Note: backend/tests/eval-cache/ IS committed as golden test fixtures for CI Replay mode
+
+.scratch/
+.worktrees/
+*.log
+__pycache__/
+
+# Local tools
+.codex/
+.agents/
+.superpowers/
+.playwright-mcp/
+.claude/scheduled_tasks.lock

@@ -1,0 +1,663 @@
+/* ───────────────────────────────────────────────────────────────────────────
+ * RunCoach design-token layer, two-tier Alpine layer, dark-default.
+ *
+ * Canonical Tailwind-v4 / shadcn order (do not reorder):
+ *   1. @import "tailwindcss"
+ *   2. @import "tw-animate-css"
+ *   3. @custom-variant dark
+ *   4. Primitive tier, raw Alpine neutrals (--alp-*)
+ *   5. Semantic tier, shadcn slots (--background, --primary, …)
+ *   6. One @theme inline block, exposes the semantic tier to utilities
+ *
+ * POLARITY, dark is the default, light is the override
+ *   `:root` carries the dark primitive ramp (default) + the semantic
+ *   mappings. This makes dark the pre-paint / no-JS / storage-throw default
+ *   (see `index.html`'s no-flash IIFE) and avoids a light flash for dark
+ *   users. `.light` carries the light ramp (override) + the semantic
+ *   mappings re-declared, and MUST appear after `:root` in source, equal
+ * specificity, source order wins.
+ *
+ *   `@custom-variant dark (&:is(.dark *))` is UNCHANGED and the provider
+ *   still toggles exactly one of `.dark` / `.light` on `<html>`. In dark
+ *   mode the `.dark` class is present (so the existing `dark:` utilities and
+ *   `useDocumentTheme`'s `classList.contains('dark')` keep working), while
+ *   the dark VALUES resolve from `:root`, the `.dark` class carries no CSS
+ *   rule of its own; nothing needs overriding there. In light mode `.light`
+ *   overrides every primitive.
+ *
+ * TWO TIERS
+ *   Primitive (--alp-*): raw Alpine hex. Primitive NAMES are mode-invariant -
+ *     only their values swap between `:root` (dark) and `.light` (light).
+ *     Components must never reference --alp-* directly.
+ *   Semantic (--background, --foreground, …): every shadcn slot (plus the
+ *     project-owned --positive/--rule/--clay-text slots) maps to an --alp-*
+ *     primitive. The mappings are mode-invariant, re-declared in `.light`
+ *     purely for single-place readability, and so `check-contrast`'s
+ *     per-selector block merge resolves each semantic slot in light mode
+ *     exactly as it resolves them in dark mode.
+ *
+ * CONTRAST RULE (machine-checked by scripts/check-contrast.ts)
+ *   Exempt from the gate (WCAG 1.4.11 decorative / non-text): `--border`
+ *   (a pure divider), `--warning` (a supplementary severity accent), and
+ *   `--alp-faint` (a decorative label tint that fails AA by design and must
+ *   never carry essential text).
+ *   `--input` is NOT exempt: it is a form-control boundary and the ONLY cue
+ *   that an empty resting field exists (the field fill `--alp-input` is a
+ *   near-invisible ~1:1 against the page bg by design), so it is held to the
+ *   3:1 UI-component threshold. It is backed by a dedicated `--alp-input-border`
+ *   primitive (tuned to just clear 3:1 vs `--alp-bg` in each mode), distinct
+ *   from the `--alp-hairline` divider tone used by `--border`.
+ *   `--sidebar-ring` is backed by `--alp-clay-marker` rather than the raw
+ *   `--alp-clay` fill so the (currently unused) vendor sidebar's focus ring
+ *   clears 3:1 against `--sidebar` in light mode (raw clay falls to ~2.87:1
+ *   there); the gate enforces this.
+ *   `--clay-pressed` (the primary button's / segmented-control's pressed
+ *   fill) IS gated at 4.5:1 against `--primary-foreground`: both consumers
+ *   render on-clay text over it while pressed, so it is a text-on-fill pair
+ *   like `--primary`, not a decorative state.
+ *   `--input-fill` (the sunken resting fill of form controls) IS gated at
+ *   4.5:1 against `--foreground` and `--muted-foreground`: text/value and
+ *   placeholder copy render directly on it, distinct from `--input`'s
+ *   3:1 boundary-perceptibility check above.
+ *
+ * ACCENT, Alpine clay
+ *   `--primary` = `--alp-clay` (#D06A3B, unchanged both modes) with
+ *   `--primary-foreground` = `--alp-on-clay` (#10140F, unchanged both modes
+ * text sits on the clay fill, not the page background).
+ * ─────────────────────────────────────────────────────────────────────────── */
+
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* ── Self-hosted Alpine typography, granular per-weight, latin-only
+ * Fontsource imports. Static per-weight packages, NOT `@fontsource-variable/*`
+ * (those packages 404 for these three families). Each
+ * import emits one `@font-face` rule that Vite asset-hashes into
+ * `dist/assets/*.woff2`; `vite.config.ts`'s `fontFallbackFaces` plugin (built
+ * on fontaine's metric-computation utilities) appends a metric-matched
+ * "… fallback" @font-face per family at build time. ── */
+@import '@fontsource/barlow-condensed/latin-500.css';
+@import '@fontsource/barlow-condensed/latin-600.css';
+@import '@fontsource/barlow-condensed/latin-700.css';
+@import '@fontsource/barlow-condensed/latin-800.css';
+@import '@fontsource/barlow/latin-400.css';
+@import '@fontsource/barlow/latin-500.css';
+@import '@fontsource/barlow/latin-600.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* ── Primitive tier, Alpine dark (default). ──────────────────────────────── */
+:root {
+  --alp-bg: #10140f;
+  --alp-surface: #181e16;
+  --alp-raised: #212819;
+  --alp-input: #131812;
+  --alp-input-border: #646959;
+  --alp-hairline: #2a3326;
+  /* Use #141911 for distant weeks. No existing primitive matched it.
+   * See the light theme for the derived fill. */
+  --alp-surface-dim: #141911;
+  /* Use #1C1614 for the safety card and retry control. See the light
+   * theme for its derived value. */
+  --alp-danger-surface: #1c1614;
+  --alp-bone: #ede8db;
+  /* Text-safe red for the safety-turn heading rendered ON --alp-danger-surface
+   * plain --alp-danger measures only 4.05:1 against
+   * this near-black fill (fails AA), so this is a lightened variant tuned to
+   * clear 4.5:1: --alp-danger (#c4554d) lightened 15% toward white -
+   * R: 196+0.15*(255-196)=204.85→205 (0xCD); G: 85+0.15*(255-85)=110.5→111
+   * (0x6F); B: 77+0.15*(255-77)=103.7→104 (0x68) = #CD6F68 (~5.17:1). */
+  --alp-danger-text: #cd6f68;
+  /* Text-safe amber for the amber safety-turn heading rendered ON --alp-surface
+   * (the amber tier's card fill). Plain --alp-amber clears AA on this dark card
+   * (~7.5:1), so dark keeps the accent value unchanged; the .light block below
+   * darkens it, where raw --alp-amber measures only ~1.8:1 on the light card. */
+  --alp-warning-text: #d9a441;
+  --alp-muted: #a9a594;
+  --alp-faint: #6f6d5e;
+  --alp-clay: #d06a3b;
+  --alp-clay-text: #d06a3b;
+  --alp-on-clay: #10140f;
+  --alp-moss: #7e8f5a;
+  --alp-danger: #c4554d;
+  --alp-amber: #d9a441;
+
+  /* Statically-committed destructive-foreground, the correct gated
+   * semantic target for text/icons on the `--destructive` fill. #C4554D's
+   * WCAG relative luminance (~0.19) sits below the light/dark 50%
+   * break-even point, so a DARK foreground clears AA better than a light
+   * one (white-on-danger measures ~4.42:1, fails by a hair; black-on-danger
+   * measures ~4.75:1, which the gate enforces). --alp-danger is unchanged in
+   * `.light`, so this single value covers both modes. Button.tsx and
+   * badge.tsx consume `text-destructive-foreground` on their destructive
+   * variants (not a hardcoded `text-white`). */
+  --alp-on-danger: #000000;
+
+  /* Light-only-convenience tokens: identical to their dark-tier twin
+   * here, distinct in `.light`. Reserved for pressed states. */
+  --alp-btn-border: #2a3326;
+  /* Clay tuned as a thin marker/ring rather than a large fill, used for
+   * --sidebar-ring so it clears the 3:1 UI-component threshold in light
+   * mode against --alp-surface (raw --alp-clay falls short: ~2.87:1). */
+  --alp-clay-marker: #d06a3b;
+
+  /* Darken the fill when pressed. Used by the primary button's and segmented-control's
+   * `active:` variants. THIS IS a gated text-on-fill pair, not a
+   * decorative fill: both consumers render `--primary-foreground` text
+   * (on-clay, #10140F) over it while pressed. The original
+   * #B0532A darkens the clay too far, #10140F on #B0532A measures only
+   * ~3.65:1, failing WCAG AA (needs 4.5:1). Because dark text on a
+   * darkened clay is the binding constraint (both foreground and a
+   * heavily-darkened background converge toward low luminance, which
+   * *reduces* contrast), the AA-safe darken from the resting clay
+   * (#D06A3B, ~5.14:1) is necessarily subtle, `scale-[0.98]` carries most
+   * of the press feedback, this fill only needs to read as "a little
+   * darker." Retuned to #C56438 (~4.65:1), tuned empirically against
+   * check-contrast rather than the threshold. Mode-invariant by value -
+   * re-declared identically in `.light` below (matching the --alp-danger/
+   * --alp-clay/--alp-amber pattern) purely so check-contrast's per-selector
+   * block model can resolve it for the light tier too. Exposed to the
+   * semantic tier as `--clay-pressed` below so the checker's per-selector
+   * merge picks it up. */
+  --alp-clay-pressed: #c56438;
+}
+
+/* ── Primitive tier, Alpine light (override). Must follow :root in source
+ * so equal-specificity source order lets `.light` win. --alp-danger has the
+ * same value in both modes and is re-declared here identically, both so a
+ * reader sees the full ramp in one place (matching --alp-on-clay/--alp-clay/
+ * --alp-amber below, also unchanged-but-restated) and so check-contrast's
+ * per-selector block model (which does not simulate cross-selector CSS
+ * inheritance) can resolve it for the light tier. --alp-on-danger is tuned
+ * to clear AA against that one value. */
+.light {
+  --alp-bg: #f3f0e7;
+  --alp-surface: #eae5d7;
+  --alp-raised: #e7e2d2;
+  --alp-input: #efebdd;
+  --alp-input-border: #848273;
+  --alp-hairline: #d6d1c1;
+  /* Derived, not guessed: the component-wise midpoint of light --alp-bg
+   * (#f3f0e7) and light --alp-surface (#eae5d7), the same relationship
+   * dark's locked #141911 bears to dark --alp-bg/--alp-surface (exact on 2
+   * of 3 RGB channels, within 2 hex units on the third). R: (243+234)/2=
+   * 238.5→239; G: (240+229)/2=234.5→235; B: (231+215)/2=223 →
+   * rgb(239,235,223) = #efebdf. */
+  --alp-surface-dim: #efebdf;
+  /* Derived, not guessed: a FAINT danger wash over light --alp-bg, a 15%
+   * component-wise blend of light --alp-bg (#f3f0e7) toward light --alp-danger
+   * (#c4554d), mirroring --alp-surface-dim's component-wise-midpoint method
+   * above but weighted toward bg (a literal 50/50 midpoint measured too
+   * saturated/pink to read as "faint" and pushed the AA-passing heading
+   * color into a near-maroon). R: 243+0.15*(196-243)=235.95→236 (0xEC);
+   * G: 240+0.15*(85-240)=216.75→217 (0xD9); B: 231+0.15*(77-231)=207.9→208
+   * (0xD0) = #ECD9D0. */
+  --alp-danger-surface: #ecd9d0;
+  --alp-bone: #1c2418;
+  --alp-muted: #5b5c4e;
+  --alp-faint: #8b897a;
+  --alp-clay: #d06a3b;
+  --alp-clay-text: #a34a24;
+  --alp-on-clay: #10140f;
+  --alp-moss: #5c6b3f;
+  --alp-danger: #c4554d;
+  --alp-amber: #d9a441;
+  --alp-on-danger: #000000;
+
+  --alp-btn-border: #c9c3b1;
+  --alp-clay-marker: #c05a2e;
+  --alp-clay-pressed: #c56438;
+  /* Text-safe red for the safety-turn heading on light --alp-danger-surface -
+   * plain --alp-danger measures only 3.24:1 against the light wash above
+   * (fails AA). Darkened 22% from --alp-danger (#c4554d) toward black:
+   * R: 196*0.78=152.88→153 (0x99); G: 85*0.78=66.3→66 (0x42);
+   * B: 77*0.78=60.06→60 (0x3C) = #99423C (~4.81:1). */
+  --alp-danger-text: #99423c;
+  /* Text-safe amber for the amber safety-turn heading on the light card
+   * (--alp-surface #eae5d7), raw --alp-amber (#d9a441) measures only ~1.8:1
+   * there (fails AA). Darkened 45% from --alp-amber toward black:
+   * R: 217*0.55=119.35→119 (0x77); G: 164*0.55=90.2→90 (0x5A);
+   * B: 65*0.55=35.75→36 (0x24) = #775A24 (~5.1:1). */
+  --alp-warning-text: #775a24;
+}
+
+/* ── Semantic tier, shadcn slots (+ project slots) mapped to the primitive
+ * tier. Mode-invariant: the same mappings are declared in :root and .light;
+ * mode swaps the --alp-* primitives above, the mappings below do not
+ * change. Re-declared in .light only so a reader sees the full set in one
+ * place, and so check-contrast's per-selector merge resolves every slot.
+ * --radius / --gutter / --font-* are not mode-dependent and are declared
+ * once. --font-condensed/--font-body/--font-mono are the self-hosted Alpine
+ * typography stacks: the primary family, then fontaine's generated
+ * "… fallback" metric-matched face (see the fontaine transform in
+ * vite.config.ts, the fallback family name MUST match what it emits
+ * exactly, or the metric override silently never applies), then a system
+ * stack. --font-sans aliases --font-body so existing `font-sans` utility
+ * consumers (and shadcn primitives) inherit Barlow. */
+:root {
+  --radius: 8px;
+  --gutter: 22px;
+
+  --font-condensed: 'Barlow Condensed', 'Barlow Condensed fallback', system-ui, sans-serif;
+  --font-body: 'Barlow', 'Barlow fallback', system-ui, sans-serif;
+  --font-sans: var(--font-body);
+  --font-mono:
+    'IBM Plex Mono', 'IBM Plex Mono fallback', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --background: var(--alp-bg);
+  --foreground: var(--alp-bone);
+
+  --card: var(--alp-surface);
+  --card-foreground: var(--alp-bone);
+
+  --popover: var(--alp-surface);
+  --popover-foreground: var(--alp-bone);
+
+  --primary: var(--alp-clay);
+  --primary-foreground: var(--alp-on-clay);
+
+  --secondary: var(--alp-raised);
+  --secondary-foreground: var(--alp-bone);
+
+  --muted: var(--alp-raised);
+  --muted-foreground: var(--alp-muted);
+
+  --accent: var(--alp-raised);
+  --accent-foreground: var(--alp-bone);
+
+  --destructive: var(--alp-danger);
+  --destructive-foreground: var(--alp-on-danger);
+
+  /* Amber severity accent for the coach panel's left-edge border. Like
+   * --border it is a supplementary, non-text indicator (WCAG 1.4.11
+   * exempt), the turn's severity is always conveyed by its content and
+   * structure, never by this colour alone. Never use it for text. */
+  --warning: var(--alp-amber);
+  /* The amber safety-turn heading's text-safe amber on --card. Unlike
+   * --warning (a non-text border accent, exempt), this IS a text token and is
+   * gated against --card (see check-contrast.ts). */
+  --warning-text: var(--alp-warning-text);
+
+  /* --border is a decorative divider (WCAG 1.4.11 exempt). --input is a
+   * form-control boundary held to the 3:1 UI-component rule: it is the only
+   * cue that an empty resting field exists (the field fill --alp-input is a
+   * near-invisible ~1:1 against the page bg), so it maps to a dedicated
+   * --alp-input-border tuned to just clear 3:1 vs the page bg in each mode -
+   * NOT the fainter --alp-hairline divider tone. The gate enforces this. */
+  --border: var(--alp-hairline);
+  --input: var(--alp-input-border);
+  --ring: var(--alp-clay);
+
+  /* Net-new project slots. --rule is the 2px section-rule colour (bone/ink,
+   * consumed by the future SectionRule component). --clay-text is clay used
+   * AS TEXT (not as a fill); it clears AA at any size (~5.1:1 vs bg both
+   * modes), but the design guideline is to use it only at ≥12px semibold
+   * for legibility of the warm mid-tone, a convention, not a contrast
+   * requirement. --clay-pressed is the pressed/active clay fill (see the
+   * --alp-clay-pressed primitive comment above), a gated text-on-fill
+   * pair, checked against --primary-foreground. --input-fill is the sunken
+   * resting fill of form controls (near-invisible against --background by
+   * design; --input above is the border that actually cues the control's
+   * boundary), gated for placeholder/value text legibility, not boundary
+   * perceptibility. */
+  --positive: var(--alp-moss);
+  --rule: var(--alp-bone);
+  --clay-text: var(--alp-clay-text);
+  --clay-pressed: var(--alp-clay-pressed);
+  --input-fill: var(--alp-input);
+  /* Clay used as a BORDER OR FILL only, never as text, the "current"
+   * marker (THE WEEK's today-cell 2px outline, THE BLOCK's current-week
+   * cell, the coach digest's accent-indent border). Maps to the
+   * already-existing `--alp-clay-marker` primitive (already used for
+   * `--sidebar-ring`). Border/fill-only, so it carries the same WCAG
+   * 1.4.11 decorative/non-text contrast exemption as `--border` above.
+   * Text usages of clay use `--clay-text` above instead (AA-verified for
+   * text; `--clay-marker`'s light value is a different,
+   * untested-for-contrast color). */
+  --clay-marker: var(--alp-clay-marker);
+  /* THE BLOCK's `distant`-tier cell fill, a genuinely new primitive (no
+   * existing token matched the darker fill), border/fill-only
+   * (never text, the phase-span label row sits below the cell grid, never
+   * layered over a cell), so it carries the same contrast exemption as
+   * `--border`/`--clay-marker`. */
+  --surface-dim: var(--alp-surface-dim);
+  /* The failure-surface fill behind a red safety turn / the live retry
+   * affordance. A text-on-fill pair (both --foreground body
+   * copy and the --danger-text heading render directly on it), so unlike
+   * --surface-dim it IS gated (see check-contrast.ts). */
+  --danger-surface: var(--alp-danger-surface);
+  /* The safety-turn heading's text-safe red on --danger-surface, plain
+   * --clay-text/--destructive are both tuned for OTHER backgrounds; this is
+   * its own gated text-on-fill pair (see check-contrast.ts). */
+  --danger-text: var(--alp-danger-text);
+
+  /* Alpine accent ramp for charts, non-text, decorative. */
+  --chart-1: var(--alp-clay);
+  --chart-2: var(--alp-moss);
+  --chart-3: var(--alp-amber);
+  --chart-4: var(--alp-muted);
+  --chart-5: var(--alp-bone);
+
+  --sidebar: var(--alp-surface);
+  --sidebar-foreground: var(--alp-bone);
+  --sidebar-primary: var(--alp-clay);
+  --sidebar-primary-foreground: var(--alp-on-clay);
+  --sidebar-accent: var(--alp-raised);
+  --sidebar-accent-foreground: var(--alp-bone);
+  --sidebar-border: var(--alp-hairline);
+  --sidebar-ring: var(--alp-clay-marker);
+}
+
+.light {
+  --background: var(--alp-bg);
+  --foreground: var(--alp-bone);
+
+  --card: var(--alp-surface);
+  --card-foreground: var(--alp-bone);
+
+  --popover: var(--alp-surface);
+  --popover-foreground: var(--alp-bone);
+
+  --primary: var(--alp-clay);
+  --primary-foreground: var(--alp-on-clay);
+
+  --secondary: var(--alp-raised);
+  --secondary-foreground: var(--alp-bone);
+
+  --muted: var(--alp-raised);
+  --muted-foreground: var(--alp-muted);
+
+  --accent: var(--alp-raised);
+  --accent-foreground: var(--alp-bone);
+
+  --destructive: var(--alp-danger);
+  --destructive-foreground: var(--alp-on-danger);
+
+  --warning: var(--alp-amber);
+  /* The amber safety-turn heading's text-safe amber on --card. Unlike
+   * --warning (a non-text border accent, exempt), this IS a text token and is
+   * gated against --card (see check-contrast.ts). */
+  --warning-text: var(--alp-warning-text);
+
+  --border: var(--alp-hairline);
+  --input: var(--alp-input-border);
+  --ring: var(--alp-clay);
+
+  --positive: var(--alp-moss);
+  --rule: var(--alp-bone);
+  --clay-text: var(--alp-clay-text);
+  --clay-pressed: var(--alp-clay-pressed);
+  --input-fill: var(--alp-input);
+  --clay-marker: var(--alp-clay-marker);
+  --surface-dim: var(--alp-surface-dim);
+  --danger-surface: var(--alp-danger-surface);
+  --danger-text: var(--alp-danger-text);
+
+  --chart-1: var(--alp-clay);
+  --chart-2: var(--alp-moss);
+  --chart-3: var(--alp-amber);
+  --chart-4: var(--alp-muted);
+  --chart-5: var(--alp-bone);
+
+  --sidebar: var(--alp-surface);
+  --sidebar-foreground: var(--alp-bone);
+  --sidebar-primary: var(--alp-clay);
+  --sidebar-primary-foreground: var(--alp-on-clay);
+  --sidebar-accent: var(--alp-raised);
+  --sidebar-accent-foreground: var(--alp-bone);
+  --sidebar-border: var(--alp-hairline);
+  --sidebar-ring: var(--alp-clay-marker);
+}
+
+/* ── @theme inline, exposes the semantic tier to Tailwind utilities. ────────
+ * `inline` (not bare @theme) is mandatory: utilities compile to
+ * `var(--token)` so the .light cascade wins at runtime. Without `inline`,
+ * Tailwind would inline the :root value and light mode would not switch.
+ *
+ * Radius ramp: explicit px steps, not calc-derived offsets, so each step is
+ * the literal design value, xs 4px (day cells/tags), sm 6px (chips), md 8px
+ * (buttons/inputs/cards-lite), lg 10px (turn cards), full 999px (pills).
+ * `--radius-xl` is kept as an explicit project token at 12px (Tailwind v4
+ * already ships its own 12px default, so this is a deliberate restatement,
+ * not a load-bearing override), 12px is the "nothing larger inside a
+ * screen" ceiling for this design. */
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-condensed: var(--font-condensed);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-full: 999px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  /* Exposes the sunken input-fill semantic slot (distinct from the --input
+   * border token above) so form controls can carry a resting fill separate
+   * from the page and card surfaces. Routed through --input-fill (not
+   * --alp-input directly) so the semantic tier stays the single source of
+   * truth check-contrast resolves. */
+  --color-input-fill: var(--input-fill);
+  --color-ring: var(--ring);
+  --color-positive: var(--positive);
+  --color-rule: var(--rule);
+  --color-clay-text: var(--clay-text);
+  --color-clay-pressed: var(--clay-pressed);
+  --color-clay-marker: var(--clay-marker);
+  --color-surface-dim: var(--surface-dim);
+  --color-danger-surface: var(--danger-surface);
+  --color-danger-text: var(--danger-text);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-body);
+  }
+}
+
+/* ── Spacing rhythm: 4px base scale (Tailwind default), a 22px screen
+ * gutter, and a 20–22px section gap. `--gutter` is exposed as a custom
+ * property above; `.screen-gutter` is an opt-in convenience utility for
+ * screens that want the horizontal rhythm without repeating `px-[22px]`.
+ * Not yet applied to any screen. */
+@layer components {
+  .screen-gutter {
+    padding-inline: var(--gutter);
+  }
+
+  /* Expands the click/tap area to a 44px square around a visually smaller
+   * control without changing its size. Requires the element to already be
+   * `relative`. */
+  .hit-target-44 {
+    &::before {
+      position: absolute;
+      inset: -14px;
+      content: '';
+    }
+  }
+}
+
+/* ── Typography role system. One utility class per design role;
+ * net-new components like SectionRule/MonoLabel/StatBand read them
+ * directly. Rules as law:
+ *   - Numbers are ALWAYS Barlow Condensed (--font-condensed), never mono.
+ *   - Labels/eyebrows/data are ALWAYS mono (--font-mono).
+ *   - Source copy stays sentence case; `text-transform: uppercase` below is
+ *     a presentation concern only, applied per-role where the design is
+ *     all-caps, never bake uppercase into stored/authored strings.
+ *   - `.t-numeral` uses `white-space: nowrap`, NOT `tabular-nums`: Google-
+ *     Fonts-derived Barlow Condensed files commonly strip the `tnum`
+ *     OpenType feature, so tabular-nums on condensed digits can silently
+ *     have no effect. Use nowrap to keep a pace
+ *     range like "4:00–4:30/km" from wrapping mid-value.
+ *   - `.t-data-label` / `.t-data-value` (mono) carry
+ *     `font-variant-numeric: tabular-nums` for column alignment; IBM Plex
+ *     Mono is monospaced so this is belt-and-suspenders, not load-bearing.
+ *
+ * Each role uses one size and weight. Pass an explicit size for different roles. */
+@layer components {
+  /* Display / workout title, Barlow Condensed 700, range 36–40px/0.95,
+   * uppercase. Picked 38px (range midpoint). */
+  .t-display {
+    font-family: var(--font-condensed);
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 0.95;
+    text-transform: uppercase;
+  }
+
+  /* Screen title, Barlow Condensed 700, 30px, uppercase, +0.02em. */
+  .t-screen-title {
+    font-family: var(--font-condensed);
+    font-weight: 700;
+    font-size: 30px;
+    line-height: 1.1;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
+  /* Section label, Barlow Condensed 600, 13px, uppercase, +0.18em. Sits
+   * above a 2px --rule border; the rule itself is the SectionRule
+   * component's concern, not this text-only class. */
+  .t-section-label {
+    font-family: var(--font-condensed);
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.2;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  /* Big numerals (distance/pace/reps), Barlow Condensed 700, range
+   * 22–30px, nowrap (see file-header note on why not tabular-nums). Picked
+   * 26px (range midpoint). */
+  .t-numeral {
+    font-family: var(--font-condensed);
+    font-weight: 700;
+    font-size: 26px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* Body / chat, Barlow 400, range 14–15px/1.5–1.55. Picked 15px/1.5. */
+  .t-body {
+    font-family: var(--font-body);
+    font-weight: 400;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  /* Row title, Barlow, range weight 500–600, 15px. Picked 600 (the
+   * heavier end reads better at row density against --t-body's 400). */
+  .t-row-title {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+
+  /* Data label / eyebrow, IBM Plex Mono 500, range 9.5–11px, uppercase,
+   * range +0.06–0.1em. Picked 10px / 0.08em (midpoints). */
+  .t-data-label {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 10px;
+    line-height: 1.3;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Data values in rows, IBM Plex Mono 500, range 10.5–12px. Picked 11px
+   * (range midpoint). */
+  .t-data-value {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 11px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Buttons, Barlow Condensed, range weight 600–700, range 13–18px,
+   * uppercase, range +0.1–0.14em. Picked 700 / 15px / 0.12em (the heavier
+   * weight + midpoint size read as a stronger CTA at typical button
+   * density). */
+  .t-button {
+    font-family: var(--font-condensed);
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1.2;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+}
+
+/* ── Indeterminate progress sweep (BuildingPlanSurface), plan
+ * generation has no real percent-complete signal, so the progress segment
+ * must never read as a stalled percentage. `animate-indeterminate` travels
+ * a partial-width bar the length of its track on a loop (Material-style
+ * indeterminate), which reads as "ongoing" the way a fixed-width bar that
+ * only pulses opacity does not. Registered via Tailwind v4's `@utility` (not
+ * a bare `@keyframes` + class) so it composes with variants exactly like a
+ * built-in utility, the consumer pairs it with `motion-reduce:animate-pulse
+ * motion-reduce:translate-x-0` to swap travel for a stationary opacity pulse
+ * under reduced motion (WCAG 2.3.3), the same
+ * `animate-X motion-reduce:animate-none`-shaped pattern used elsewhere
+ * (e.g. sonner.tsx's spinner). 300% covers a 40%-width bar plus clearance:
+ * translateX is relative to the bar's OWN width, so reaching just past the
+ * track's right edge needs (track ÷ bar-width) × 100% ≈ 250%; 300% adds
+ * margin. */
+@utility animate-indeterminate {
+  animation: indeterminate-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes indeterminate-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}

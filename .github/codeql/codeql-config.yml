@@ -1,0 +1,23 @@
+name: "RunCoach CodeQL config"
+
+queries:
+  - uses: security-extended
+
+paths:
+  - "backend/src"
+  - "frontend/src"
+
+paths-ignore:
+  - "backend/tests"
+  - "backend/tests/eval-cache"
+  - "frontend/src/**/*.test.ts"
+  - "frontend/src/**/*.test.tsx"
+  - "backend/src/RunCoach.Api/Prompts"
+  - "**/obj"
+  - "**/bin"
+  - "**/node_modules"
+  - "**/*.generated.cs"
+  - "**/*.Designer.cs"
+  - "**/wwwroot/lib"
+
+# C# query filters apply to every result. Keep credential checks enabled because paths-ignore cannot isolate C# fixtures.

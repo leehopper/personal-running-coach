@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+**/TestResults/
+# Local secrets
+**/appsettings.Local.json
+**/.env*
+**/*.pfx
