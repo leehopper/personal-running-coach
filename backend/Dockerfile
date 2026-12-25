@@ -1,5 +1,5 @@
 # Pin both images by digest. For local development, run the API on the host.
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 
 # Avoid ARM vector instructions that can trap under virtualization.
 ENV DOTNET_EnableArm64Sve=0 \
