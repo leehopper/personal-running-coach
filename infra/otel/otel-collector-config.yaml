@@ -1,0 +1,57 @@
+# Credentialed browser requests require explicit origins. Keep the redaction rules before export.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - http://localhost:5173
+            - http://localhost:4173        # Vite preview server
+          allowed_headers:
+            - "*"
+          max_age: 7200
+
+processors:
+  attributes/scrub:
+    actions:
+      - key: http.url
+        action: delete
+      - key: url.full
+        action: delete
+      - key: http.target
+        action: delete
+      - key: url.path
+        action: delete
+      - key: url.query
+        action: delete
+      - key: http.user_agent
+        action: hash
+      - key: user_agent.original
+        action: hash
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [attributes/scrub, batch]
+      exporters: [otlp/jaeger, debug]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

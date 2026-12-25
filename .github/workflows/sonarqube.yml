@@ -1,0 +1,135 @@
+# This workflow only publishes SonarQube analysis. Forks can skip it and use ci.yml.
+name: SonarQube Cloud
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-analysis:
+    name: Backend analysis
+    runs-on: ubuntu-latest
+    env:
+      SONAR_PRESENT: ${{ secrets.SONAR_TOKEN_BACKEND != '' && vars.SONAR_ORGANIZATION != '' && vars.SONAR_BACKEND_KEY != '' }}
+      HAS_TOKEN: ${{ secrets.SONAR_TOKEN_BACKEND != '' }}
+    steps:
+      - name: Check SonarQube configuration
+        if: env.HAS_TOKEN == 'true' && env.SONAR_PRESENT != 'true'
+        run: echo "::warning::Set SONAR_ORGANIZATION and SONAR_BACKEND_KEY to enable analysis."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history required for new-code detection
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68  # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install dotnet-sonarscanner
+        run: dotnet tool install --global dotnet-sonarscanner --version 11.2.1
+
+      - name: SonarScanner begin
+        if: env.SONAR_PRESENT == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_BACKEND }}
+        run: |
+          dotnet sonarscanner begin \
+            /k:"${{ vars.SONAR_BACKEND_KEY }}" \
+            /o:"${{ vars.SONAR_ORGANIZATION }}" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.cs.opencover.reportsPaths="backend/TestResults/coverage.opencover.*.xml" \
+            /d:sonar.sources="backend/src" \
+            /d:sonar.tests="backend/tests" \
+            /d:sonar.exclusions="backend/tests/eval-cache/**,**/*.generated.cs,**/Migrations/**,backend/src/RunCoach.Api/Prompts/**,frontend/**,infra/**,.github/**,lefthook.yml" \
+            /d:sonar.test.inclusions="backend/tests/**" \
+            /d:sonar.cpd.exclusions="**/RunCoach.Api.Tests/**/*.cs" \
+            /d:sonar.cpd.cs.minimumTokens=150 \
+            /d:sonar.cs.roslyn.ignoreIssues=false
+
+      - name: Restore
+        run: dotnet restore backend/RunCoach.slnx
+
+      - name: Build
+        run: dotnet build backend/RunCoach.slnx --no-restore --no-incremental
+
+      - name: Test with coverage
+        run: >-
+          dotnet test
+          --solution backend/RunCoach.slnx
+          --no-build
+          --results-directory backend/TestResults
+          --report-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-output-format cobertura
+        env:
+          EVAL_CACHE_MODE: Replay
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: backend-analysis-test-results
+          path: |
+            backend/TestResults/**/*.trx
+            backend/TestResults/**/*.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: List coverage outputs (diagnostic)
+        if: always()
+        run: ls -la backend/TestResults/ 2>&1 || echo "no TestResults dir"
+
+      - name: SonarScanner end
+        if: env.SONAR_PRESENT == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_BACKEND }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+  frontend-analysis:
+    name: Frontend analysis
+    runs-on: ubuntu-latest
+    env:
+      SONAR_PRESENT: ${{ secrets.SONAR_TOKEN_FRONTEND != '' && vars.SONAR_ORGANIZATION != '' && vars.SONAR_FRONTEND_KEY != '' }}
+      HAS_TOKEN: ${{ secrets.SONAR_TOKEN_FRONTEND != '' }}
+    steps:
+      - name: Check SonarQube configuration
+        if: env.HAS_TOKEN == 'true' && env.SONAR_PRESENT != 'true'
+        run: echo "::warning::Set SONAR_ORGANIZATION and SONAR_FRONTEND_KEY to enable analysis."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history required for new-code detection
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Test with coverage
+        working-directory: frontend
+        run: npm run test -- --coverage
+
+      - name: SonarQube scan
+        if: env.SONAR_PRESENT == 'true'
+        uses: SonarSource/sonarqube-scan-action@22918119ff8e1ca75a623e15c8296b6ea4fbe28f  # v8.2.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_FRONTEND }}
+        with:
+          projectBaseDir: frontend/
+          args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_FRONTEND_KEY }}

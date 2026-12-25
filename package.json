@@ -1,0 +1,20 @@
+{
+  "name": "personal-running-coach",
+  "version": "1.0.0",
+  "description": "Local development tools for RunCoach.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leehopper/personal-running-coach.git"
+  },
+  "license": "Apache-2.0",
+  "bugs": {
+    "url": "https://github.com/leehopper/personal-running-coach/issues"
+  },
+  "homepage": "https://github.com/leehopper/personal-running-coach",
+  "devDependencies": {
+    "@commitlint/cli": "^20.5.0",
+    "@commitlint/config-conventional": "^20.5.0",
+    "lefthook": "^2.1.4"
+  },
+  "private": true
+}

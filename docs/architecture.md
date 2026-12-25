@@ -1,0 +1,39 @@
+# How RunCoach works
+
+A runner can request a plan, log what happened and see why the next workout changed. The API owns the numbers and the decision to change a plan. The model supplies structured proposals and the words the runner sees.
+
+## Modules
+
+- **Identity and settings** handle sign-in and the runner's display preference. EF Core stores accounts and unit settings in PostgreSQL. The React client sends a session cookie and echoes the antiforgery request token on writes.
+- **Training** calculates paces and heart-rate zones, records workouts and compares actuals with the original prescription. The deviation engine reports pace-band, distance and duration differences. The escalation classifier combines a rolling deviation score, missed days and a cooldown. Weekly distance is a load signal. The code does not calculate an acute-to-chronic load ratio.
+- **Coaching** collects onboarding answers, assembles context, sanitizes free text and calls Anthropic. Structured responses pass through typed validators. The conversation endpoint streams replies with server-sent events. A workout mentioned in chat stays a draft until the runner confirms it.
+
+## Plan history
+
+A Wolverine handler calls the plan generator with a snapshot of the runner's answers. The generator asks for an overall plan, four weekly templates and the first week's workouts. Code checks the phase lengths and race horizon. It compares the detailed workouts with the template's run days and workout types. A correction can retry within configured limits.
+
+Marten appends the events to a new plan stream in PostgreSQL. Its inline projection updates the plan the runner reads in the same transaction. Regeneration creates a new stream and links it to the previous plan. A separate projection holds the plan’s safety and adaptation messages. The conversation timeline combines these with the runner's own chat history.
+
+## After a workout
+
+EF Core saves the log before Wolverine dispatches the adaptation handler. A retry with the same idempotency key can resume that review without inserting another workout. An off-plan log has no prescription to compare and leaves the plan alone.
+
+For a planned workout the gate checks sanitized notes and text metrics. Red triggers a scripted response and stops the review before a model call. Amber adds a referral before escalation, so the runner still sees it when a proposed change fails. Chat also checks safety before classifying a message.
+
+The validator rejects increases in training load outside the green tier. The handler compares the model’s tier with the result from the gate.
+
+An on-target run halves the rolling score. A missed key session can trigger a swap with a later day. A swap must avoid back-to-back hard sessions. If the score reaches three or a safe swap is impossible, the handler can ask Claude for a revised week.
+
+The handler rejects a mismatch in the requested action, safety tier or weekly distance. It includes untouched workouts in the distance check. It computes the difference in code and appends the accepted change to the plan stream. The log can therefore succeed even when the review fails.
+
+The safety gate uses keywords. A negated symptom can still trigger a rule. Unusual wording can evade one. These checks provide limited coverage.
+
+## Eval cache
+
+The 13 scenarios for Sam reuse earlier recordings. We changed the name, age, weight and height and recomputed the request hashes. These are adapted fixtures. The model did not answer the revised profile.
+
+The eval suite builds the same requests as the recording path. Its disk cache groups responses by client, scenario, iteration and request hash. The hash depends on the messages and model metadata. A judge prompt may include the first model's reply, so an edit can invalidate both entries.
+
+Set `EVAL_CACHE_MODE=Replay` for offline model tests. A guard throws on an unexpected miss before a provider call. Some tests explicitly skip scenarios with no recording. A separate SHA-256 manifest checks the prompt files. It cannot detect changes to assembled runner data.
+
+Record and Auto with a configured key can call Anthropic. Replaying an answer tests the surrounding code against that fixture. The same model can give a different answer today.
