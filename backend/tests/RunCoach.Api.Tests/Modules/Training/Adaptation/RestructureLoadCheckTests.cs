@@ -90,6 +90,26 @@ public sealed class RestructureLoadCheckTests
     }
 
     [Fact]
+    public void FindIncrease_RemovedMinutes_MakeRoomOnlyForSlowRunning()
+    {
+        // Forty minutes removed are worth 4 km, whatever replaces them.
+        var toCrossTraining = Change(4, Run(0), Run(0, WorkoutType.CrossTrain));
+        var toShorterRun = Change(4, Run(0) with { TargetDurationMinutes = 60 }, Run(0) with { TargetDurationMinutes = 20 });
+
+        Find([toCrossTraining, Change(5, Run(5), Run(10))]).Should().NotBeNull();
+        Find([toShorterRun, Change(5, Run(5), Run(10))]).Should().NotBeNull();
+        Find([toCrossTraining, Change(5, Run(5), Run(9))]).Should().BeNull();
+    }
+
+    [Fact]
+    public void FindIncrease_TimedTempoEased_DoesNotMakeRoomForMoreHardRunning()
+    {
+        var eased = Change(4, Run(0, WorkoutType.Tempo), Run(0));
+
+        Find([eased, Change(5, Run(5), Run(5, WorkoutType.Tempo))]).Should().NotBeNull();
+    }
+
+    [Fact]
     public void FindIncrease_NegativeDistance_CannotOffsetAnotherDay()
     {
         Find([Change(4, Run(6), Run(-20)), Change(5, Run(5), Run(12))]).Should().NotBeNull();

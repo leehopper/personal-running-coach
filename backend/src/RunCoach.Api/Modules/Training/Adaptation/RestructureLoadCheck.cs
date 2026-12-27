@@ -15,10 +15,10 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// </remarks>
 internal static class RestructureLoadCheck
 {
-    /// <summary>The pace assumed for a proposed run that has minutes but no distance.</summary>
+    /// <summary>The pace assumed for added minutes that have no distance.</summary>
     private const int FastMinutesPerKm = 4;
 
-    /// <summary>The pace assumed for a planned run that has minutes but no distance.</summary>
+    /// <summary>The pace assumed for removed minutes that have no distance.</summary>
     private const int SlowMinutesPerKm = 10;
 
     /// <summary>Finds the first rise in load, if there is one.</summary>
@@ -69,26 +69,32 @@ internal static class RestructureLoadCheck
         }
     }
 
-    // A run without a distance is estimated so the doubt never hides a rise: fast when proposed, slow
-    // when replaced. Two runs given by time use the same pace, so equal minutes stay equal.
+    // A run without a distance is estimated so the doubt never hides a rise: added minutes count as
+    // fast running, removed minutes as slow. Two runs given by time are compared by their minutes.
     private static int Rise(WorkoutChange change, Func<WorkoutType, bool> counts)
     {
-        var replacedPace = IsTimeOnly(change.After) ? FastMinutesPerKm : SlowMinutesPerKm;
-        return Km(change.After, counts, FastMinutesPerKm) - Km(change.Before, counts, replacedPace);
-    }
-
-    // A negative distance or time from the model counts as zero, so it cannot offset another day.
-    private static int Km(WorkoutOutput? workout, Func<WorkoutType, bool> counts, int minutesPerKm)
-    {
-        if (workout is null || !counts(workout.WorkoutType))
+        var before = Counted(change.Before, counts);
+        var after = Counted(change.After, counts);
+        if (IsTimeOnly(before) && IsTimeOnly(after))
         {
-            return 0;
+            var minutes = after!.TargetDurationMinutes - before!.TargetDurationMinutes;
+            return minutes > 0 ? AddedKm(minutes) : -RemovedKm(-minutes);
         }
 
-        return IsTimeOnly(workout)
-            ? (int)Math.Ceiling(workout.TargetDurationMinutes / (double)minutesPerKm)
-            : Math.Max(0, workout.TargetDistanceKm);
+        // A negative distance from the model counts as zero, so it cannot offset another day.
+        var added = IsTimeOnly(after) ? AddedKm(after!.TargetDurationMinutes) : Math.Max(0, after?.TargetDistanceKm ?? 0);
+        var removed = IsTimeOnly(before)
+            ? RemovedKm(before!.TargetDurationMinutes)
+            : Math.Max(0, before?.TargetDistanceKm ?? 0);
+        return added - removed;
     }
+
+    private static WorkoutOutput? Counted(WorkoutOutput? workout, Func<WorkoutType, bool> counts) =>
+        workout is not null && counts(workout.WorkoutType) ? workout : null;
+
+    private static int AddedKm(int minutes) => (int)Math.Ceiling(minutes / (double)FastMinutesPerKm);
+
+    private static int RemovedKm(int minutes) => minutes / SlowMinutesPerKm;
 
     private static bool IsTimeOnly(WorkoutOutput? workout) =>
         workout is { TargetDistanceKm: <= 0, TargetDurationMinutes: > 0 };
