@@ -1066,6 +1066,51 @@ public sealed class EvaluateAdaptationHandlerUnitTests
             e.Level == LogLevel.Warning && e.Message.Contains("rises by 5 km, declared change -6 km"));
     }
 
+    [Theory]
+    [InlineData(5, AdaptationResponseKind.Error)]
+    [InlineData(2, AdaptationResponseKind.Adapted)]
+    public async Task Handle_AmberRunLoggedLate_CountsOnlyTheDaysStillAhead(
+        int todayOffset, AdaptationResponseKind expectedKind)
+    {
+        // Arrange. Tuesday's run: Wednesday drops 6 km and Saturday gains 3 km. That is a cut when
+        // seen on Tuesday, but on Friday only Saturday's extra distance is left to run.
+        var planStart = new DateOnly(2026, 6, 7);
+        var harness = new Harness();
+        var log = BuildLog(BuildSnapshot());
+        var cmd = CommandFor(log);
+        var deviation = harness.StubOnPlan(cmd, log);
+        var plan = BuildPlan();
+        plan.PlanStartDate = planStart;
+        harness.StubPlan(plan);
+        harness.LocalDate.GetTodayAsync(cmd.UserId, Arg.Any<CancellationToken>())
+            .Returns(planStart.AddDays(todayOffset));
+        harness.SafetyGate
+            .Classify(Arg.Any<string?>(), Arg.Any<IReadOnlyDictionary<string, string>?>())
+            .Returns(SafetyClassification.Amber(ReferralCategory.Injury));
+        harness.StubLlm(BuildRestructureOutput(SafetyTier.Amber) with
+        {
+            RestructurePlan = new RestructurePlan
+            {
+                RevisedWeeklyTargets = [],
+                RevisedCurrentWeekWorkouts =
+                [
+                    BuildWorkout(3, WorkoutType.Easy) with { TargetDistanceKm = 4 },
+                    BuildWorkout(6, WorkoutType.LongRun) with { TargetDistanceKm = 13 },
+                ],
+                ForwardPath = "Hold the reduced volume this week, then ramp back ~10% per week.",
+            },
+        });
+        harness.Classifier
+            .Classify(deviation, SafetyTier.Amber, Arg.Any<AdaptationSignalState>())
+            .Returns(RestructureDecision());
+
+        // Act
+        var actual = await harness.HandleAsync(cmd);
+
+        // Assert
+        actual.Kind.Should().Be(expectedKind);
+    }
+
     [Fact]
     public async Task Handle_RestructureWithInconsistentCurrentWeekTarget_RejectsWithNothingStaged()
     {
@@ -1514,6 +1559,8 @@ public sealed class EvaluateAdaptationHandlerUnitTests
 
         public IIdempotencyStore Idempotency { get; } = Substitute.For<IIdempotencyStore>();
 
+        public ILocalDateProvider LocalDate { get; } = Substitute.For<ILocalDateProvider>();
+
         public CollectingLogger Logger { get; } = new();
 
         public List<(Guid StreamId, object Event)> Appended { get; } = [];
@@ -1600,6 +1647,7 @@ public sealed class EvaluateAdaptationHandlerUnitTests
                 Assembler,
                 Llm,
                 Idempotency,
+                LocalDate,
                 Logger,
                 TestContext.Current.CancellationToken);
     }

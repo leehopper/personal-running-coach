@@ -29,9 +29,9 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// <see cref="IDocumentSession"/> that Wolverine's transactional middleware
 /// commits after the handler returns. The handler runs as a regular Wolverine
 /// handler (NOT an <c>[AggregateHandler]</c>) and never touches
-/// <c>RunCoachDbContext</c> for writes; its only relational access is the
-/// sanctioned read-only <see cref="IWorkoutLogRepository.GetByIdAsync"/> of the
-/// already-committed log.
+/// <c>RunCoachDbContext</c> for writes; its only relational reads are the
+/// already-committed log (<see cref="IWorkoutLogRepository.GetByIdAsync"/>) and the
+/// runner's time zone (<see cref="ILocalDateProvider"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -149,6 +149,7 @@ public sealed partial class EvaluateAdaptationHandler
     /// <param name="assembler">Context assembler composing the L2 adaptation prompt (sanitized, nonce-spotlighted).</param>
     /// <param name="llm">Coaching LLM adapter, invoked on the L2 restructure path only.</param>
     /// <param name="idempotency">Idempotency store backed by the same <paramref name="session"/>.</param>
+    /// <param name="localDate">The runner's own date, read only to measure load after a warning.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The flat response envelope surfaced by the create flow.</returns>
@@ -163,6 +164,7 @@ public sealed partial class EvaluateAdaptationHandler
         IContextAssembler assembler,
         ICoachingLlm llm,
         IIdempotencyStore idempotency,
+        ILocalDateProvider localDate,
         ILogger<EvaluateAdaptationHandler> logger,
         CancellationToken ct)
     {
@@ -176,6 +178,7 @@ public sealed partial class EvaluateAdaptationHandler
         ArgumentNullException.ThrowIfNull(assembler);
         ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(idempotency);
+        ArgumentNullException.ThrowIfNull(localDate);
         ArgumentNullException.ThrowIfNull(logger);
 
         // (1) idempotency short-circuit: one adaptation evaluation commits per
@@ -339,6 +342,7 @@ public sealed partial class EvaluateAdaptationHandler
             assembler,
             llm,
             idempotency,
+            localDate,
             logger,
             ct).ConfigureAwait(false);
     }
@@ -433,6 +437,7 @@ public sealed partial class EvaluateAdaptationHandler
         IContextAssembler assembler,
         ICoachingLlm llm,
         IIdempotencyStore idempotency,
+        ILocalDateProvider localDate,
         ILogger logger,
         CancellationToken ct)
     {
@@ -541,7 +546,7 @@ public sealed partial class EvaluateAdaptationHandler
             && RestructureLoadCheck.FindIncrease(
                 diff,
                 snapshot.WeekNumber,
-                snapshot.DayOfWeek,
+                FirstDayAhead(plan, snapshot, await localDate.GetTodayAsync(cmd.UserId, ct).ConfigureAwait(false)),
                 plan.MicroWorkoutsByWeek.ContainsKey(snapshot.WeekNumber)) is { } increase)
         {
             LogRestructureLoadIncreaseRejected(
@@ -688,6 +693,16 @@ public sealed partial class EvaluateAdaptationHandler
             _ => AmberReferralContent.RedSReferral,
         };
         return new SafetySignalRaised(workoutLogId, safety.Tier, safety.Category, content);
+    }
+
+    /// <summary>
+    /// The first day of the logged run's week that is still ahead: the day after the run, or today
+    /// when the run was logged late. Above 6 when that week is over.
+    /// </summary>
+    private static int FirstDayAhead(PlanProjectionDto plan, WorkoutPrescriptionSnapshot snapshot, DateOnly today)
+    {
+        var daysSincePlanStart = today.DayNumber - plan.PlanStartDate.DayNumber;
+        return Math.Max(snapshot.DayOfWeek + 1, daysSincePlanStart - ((snapshot.WeekNumber - 1) * 7));
     }
 
     /// <summary>

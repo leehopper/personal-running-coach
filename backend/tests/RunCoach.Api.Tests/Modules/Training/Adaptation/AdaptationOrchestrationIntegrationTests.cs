@@ -1101,6 +1101,49 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
     }
 
     [Fact]
+    public async Task Review_PlanReplacedAfterAnOffPlanWarning_CopiesTheMessageToTheCurrentPlan()
+    {
+        // Arrange. The evaluation has committed its message to the first plan when the plan changes.
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var replacedPlanId = Guid.NewGuid();
+        var currentPlanId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, replacedPlanId, ct);
+        var store = Factory.Services.GetRequiredService<IDocumentStore>();
+        await using (var session = store.LightweightSession(userId.ToString()))
+        {
+            session.Store(new OnboardingView { Id = userId, UserId = userId, CurrentPlanId = replacedPlanId });
+            await session.SaveChangesAsync(ct);
+        }
+
+        var saved = await PostLogAsync(
+            client,
+            token,
+            LogRequest(Week1Monday, 5000.0, 1500.0, notes: "Sharp pain in my right knee from about halfway."),
+            ct);
+        var body = await saved.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+        await using (var session = store.LightweightSession(userId.ToString()))
+        {
+            session.Events.StartStream<PlanProjectionDto>(
+                currentPlanId,
+                [.. StubPlanGenerationService.BuildCanonicalSequence(
+                    currentPlanId, userId, goal: "Replacement plan", GeneratedAt, replacedPlanId).ToEvents()]);
+            session.Store(new OnboardingView { Id = userId, UserId = userId, CurrentPlanId = currentPlanId });
+            session.Delete<WorkoutReviewDocument>(body!.WorkoutLogId);
+            await session.SaveChangesAsync(ct);
+        }
+
+        // Act. The interrupted review runs again.
+        using var scope = Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IMessageBus>().InvokeForTenantAsync(
+            userId.ToString(), new ReviewWorkout(body.WorkoutLogId, userId, DateTimeOffset.UtcNow, null), ct);
+
+        // Assert
+        (await FetchPlanEventsAsync(userId, currentPlanId, ct)).OfType<SafetySignalRaised>()
+            .Should().ContainSingle().Which.TriggeringWorkoutLogId.Should().Be(body.WorkoutLogId);
+    }
+
+    [Fact]
     public async Task GetReview_AnotherRunnersLog_Returns404()
     {
         // Arrange

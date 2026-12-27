@@ -40,7 +40,7 @@ public sealed partial class AdaptationEvaluationDispatcher(
             //   loser's (stream id, version) unique violation into this type. The chain-scoped
             //   retry normally replays the winner's marker instead, so this only fires when the
             //   conflict outlives the bounded retries.
-            // - `DocumentAlreadyExistsException`: the marker-only paths (off-plan no-op, L0
+            // - `DocumentAlreadyExistsException`: the marker-only paths (off-plan without a warning, L0
             //   absorb, Red short-circuit) stage just the WorkoutLogId-keyed marker; a concurrent
             //   duplicate's `Insert` loses the race and surfaces this. It is NOT retried by the
             //   chain rule (keyed solely on the stream-version exception), so it would otherwise
