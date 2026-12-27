@@ -9,7 +9,7 @@ RunCoach is an AI running coach. It builds a training plan around your goal and 
 
 The browser app, Split, shows your plan and workout history. You can log a scheduled or extra run, regenerate a plan, switch between kilometers and miles, and ask the coach about changes. In chat you can review a draft workout before saving it.
 
-C# computes pace zones, weekly distance and a rolling score for missed or under-target runs. Claude proposes workouts and writes coach replies. The API checks model proposals against safety and distance limits. It can move a missed key session without contacting Claude.
+Claude proposes the workouts, including their distances and paces, and writes coach replies. C# checks each proposal before it reaches the plan: the phases and race date, the run days and workout types, and the weekly distance of a revised week. It also keeps a rolling score for missed or under-target runs, and can move a missed key session without contacting Claude.
 
 The app uses ASP.NET Core on .NET 10, PostgreSQL, React 19 and Vite. [How it works](docs/architecture.md)
 
@@ -19,10 +19,11 @@ RunCoach is in development and runs on your own machine. You can't train with it
 
 - **Only the first week has daily workouts.** A new plan covers the whole training period and outlines four weeks, but the daily workouts stop at the end of the current Sunday-to-Saturday week. After that there is no workout to show and nothing for a logged run to change.
 - **The app needs a model key to be useful.** Without one you can register, but you can't build a plan, and the main screens wait for a plan. If you already have one, saving a run shows an error although the run is stored, and the coach timeline doesn't load.
+- **The model still sets the paces.** The code has a pace-zone calculator, but plans don't use it yet.
 - **A saved run can't be edited or deleted,** and runs can't be imported from a watch or another app.
 - **It isn't ready to host.** Read the [known limits](SECURITY.md#known-limits) first.
 
-The tests use recorded or stand-in model answers. The current version hasn't been checked from start to finish against a live model.
+The tests use recorded or stand-in model answers. The current version hasn't been checked from start to finish against a live model. [Start here](https://github.com/leehopper/personal-running-coach/issues/38) lists what is planned.
 
 ## Quick start
 

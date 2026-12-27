@@ -22,4 +22,4 @@ RunCoach is built to run on your own machine. Don't put it on the public interne
 - Failed sign-ins don't lock an account, and there is no password reset.
 - Nothing caps what model calls can cost. Set a spending limit on your API key.
 - The passwords in `docker-compose.yml` are for local use only.
-- The [safety gate](docs/architecture.md#after-a-workout) matches keywords and can miss a symptom. Report missed wording as a normal bug.
+- The [safety gate](docs/architecture.md#after-a-workout) matches keywords and can miss a symptom. It doesn't check runs that aren't on the plan. Report missed wording as a normal bug.
