@@ -197,7 +197,11 @@ interface StubCallCounter {
   planCurrentRequests: number
 }
 
-const installPlanStubs = async (page: Page, counter: StubCallCounter): Promise<void> => {
+const installPlanStubs = async (
+  page: Page,
+  counter: StubCallCounter,
+  planStartDate: string = planStartDateForCurrentWeek(),
+): Promise<void> => {
   // Onboarding state stub, the home redirect-guard fires this immediately
   // after `<RequireAuth>` settles. Returning a `Completed` shape lets the
   // route through to the plan view without any chat traffic.
@@ -230,7 +234,7 @@ const installPlanStubs = async (page: Page, counter: StubCallCounter): Promise<v
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(buildPlanProjection()),
+      body: JSON.stringify({ ...buildPlanProjection(), planStartDate }),
     })
   })
 }
@@ -318,4 +322,42 @@ test('register → land on / → plan renders → reload → identical content +
   const bodyHtml = await page.locator('body').innerHTML()
   const vdotMatches = bodyHtml.match(/vdot/gi) ?? []
   expect(vdotMatches).toHaveLength(0)
+})
+
+test('two runners at the same instant each see their own day, and the day changes at midnight', async ({
+  browser,
+}) => {
+  // 23:59 on Sunday in Los Angeles, on the day its clocks went forward, and Monday evening in
+  // Auckland. Both plans start on that Sunday.
+  const instant = new Date('2027-03-15T06:59:00Z')
+
+  const openTodayIn = async (timezoneId: string): Promise<Page> => {
+    const context = await browser.newContext({ timezoneId, ignoreHTTPSErrors: true })
+    const page = await context.newPage()
+    await page.clock.install({ time: instant })
+    await installPlanStubs(page, { planCurrentRequests: 0 }, '2027-03-14')
+
+    // The real API accepts the zone the browser reports.
+    const reported = page.waitForResponse('**/api/v1/settings/time-zone')
+    await page.goto('/register')
+    await page.getByLabel('Email').fill(uniqueEmail())
+    await page.getByLabel('Password', { exact: true }).fill(VALID_PASSWORD)
+    await page.getByRole('button', { name: /create account/i }).click()
+    const response = await reported
+    expect(response.request().postDataJSON()).toEqual({ timeZone: timezoneId })
+    expect(response.status()).toBe(204)
+    return page
+  }
+
+  const losAngeles = await openTodayIn('America/Los_Angeles')
+  const auckland = await openTodayIn('Pacific/Auckland')
+
+  await expect(losAngeles.getByTestId('workout-hero')).toContainText('Sunday long run')
+  await expect(auckland.getByTestId('workout-hero')).toContainText('Monday easy run')
+
+  await losAngeles.clock.fastForward('02:00')
+  await expect(losAngeles.getByTestId('workout-hero')).toContainText('Monday easy run')
+
+  await losAngeles.context().close()
+  await auckland.context().close()
 })
