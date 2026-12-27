@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This list covers direct dependencies of the API, backend tests, frontend and repository tools. Transitive dependencies are outside its scope. The versions in use are in `backend/Directory.Packages.props`, `frontend/package-lock.json` and `package-lock.json`. Licenses come from installed package metadata and license files.
+This list covers direct dependencies of the API, backend tests, frontend and repository tools. Transitive dependencies are outside its scope. The versions in use are in `backend/Directory.Packages.props`, `frontend/package-lock.json`, `package-lock.json` and `dotnet-tools.json`. Licenses come from installed package metadata and license files.
 
 The project uses [Apache-2.0](LICENSE). The [coaching prompts](backend/src/RunCoach.Api/Prompts/LICENSE) use CC-BY-NC-SA-4.0. See [NOTICE](NOTICE) for attribution.
 
@@ -126,4 +126,7 @@ See [font licenses](THIRD-PARTY-LICENSES.md) for the bundled fonts.
 | --- | --- |
 | @commitlint/cli | MIT |
 | @commitlint/config-conventional | MIT |
+| dotnet-ef | MIT |
 | lefthook | MIT |
+| microsoft.extensions.ai.evaluation.console | MIT |
+| swashbuckle.aspnetcore.cli | MIT |

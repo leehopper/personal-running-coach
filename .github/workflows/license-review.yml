@@ -29,8 +29,7 @@ jobs:
             PostgreSQL
           allow-dependencies-licenses: >-
             pkg:githubactions/SonarSource/sonarqube-scan-action,
-            pkg:nuget/SonarAnalyzer.CSharp,
-            pkg:npm/runcoach-frontend
+            pkg:nuget/SonarAnalyzer.CSharp
           comment-summary-in-pr: always
           retry-on-snapshot-warnings: true
           retry-on-snapshot-warnings-timeout: 180

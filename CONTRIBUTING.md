@@ -32,7 +32,7 @@ Describe the runner-visible change, the reason and the checks you ran. Include s
 
 Never include keys, real training data or health details, in issues and pull requests too.
 
-Contributions are licensed under [Apache 2.0](LICENSE). Changes to the [coaching prompts](backend/src/RunCoach.Api/Prompts/README.md) are licensed under [CC BY-NC-SA 4.0](backend/src/RunCoach.Api/Prompts/LICENSE).
+Contributions are licensed under [Apache 2.0](LICENSE). Changes to the [coaching prompts](backend/src/RunCoach.Api/Prompts/README.md) are licensed under [CC BY-NC-SA 4.0](backend/src/RunCoach.Api/Prompts/LICENSE), and by sending one you also let the maintainer license it to others on separate terms.
 
 To use local hooks, run `npm ci` then `npx lefthook install` at the root. The OpenTelemetry configuration check also needs Python 3 and PyYAML. Use a separate virtual environment for Python dependencies.
 

@@ -17,8 +17,8 @@ The app uses ASP.NET Core on .NET 10, PostgreSQL, React 19 and Vite. [How it wor
 
 RunCoach is in development and runs on your own machine. You can't train with it for more than a week yet.
 
-- **Only the first week has daily workouts.** A new plan covers the whole training period and outlines four weeks. From day 8 there is no workout to show and nothing for a logged run to change.
-- **Some screens fail without a model key.** Saving a run shows an error, although the run is stored. The coach timeline doesn't load.
+- **Only the first week has daily workouts.** A new plan covers the whole training period and outlines four weeks, but the daily workouts stop at the end of the current Sunday-to-Saturday week. After that there is no workout to show and nothing for a logged run to change.
+- **The app needs a model key to be useful.** Without one you can register, but you can't build a plan, and the main screens wait for a plan. If you already have one, saving a run shows an error although the run is stored, and the coach timeline doesn't load.
 - **A saved run can't be edited or deleted,** and runs can't be imported from a watch or another app.
 - **It isn't ready to host.** Read the [known limits](SECURITY.md#known-limits) first.
 
@@ -45,7 +45,7 @@ dotnet run --project backend/src/RunCoach.Api --launch-profile https
 
 In a second terminal, run `cd frontend && npm run dev`. Open <https://localhost:5173> and accept the local certificate if prompted. Check API liveness at <https://localhost:5001/health>.
 
-**Model access.** Registration, login and the health check work without a model key. For everything else, set `Anthropic__ApiKey` in the API terminal before startup. These requests send coaching context to Anthropic and can incur charges.
+**Model access.** Registration, login and the health check work without a model key. For the rest, set `Anthropic__ApiKey` in the API terminal before startup. Building a plan, chatting with the coach and reviewing a logged run can send coaching context to Anthropic and incur charges.
 
 **Browser sessions.** The app signs in with an HttpOnly cookie. It gets an antiforgery token from `GET /api/v1/auth/xsrf` and sends it as `X-XSRF-TOKEN` on writes. Login issues a cookie. The browser stores no JWT. The API also registers an optional bearer scheme.
 
