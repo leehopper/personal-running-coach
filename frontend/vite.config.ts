@@ -270,9 +270,8 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, 'e2e/**'],
     coverage: {
       provider: 'v8',
-      // `lcov` feeds SonarCloud (sonar-project.properties points at
-      // `coverage/lcov.info`); `text` keeps a readable summary in CI logs;
-      // `html` stays useful locally for drilling into uncovered lines.
+      // `text` prints a summary; `html` and `lcov` show which lines are
+      // uncovered, in a browser or an editor.
       reporter: ['text', 'lcov', 'html'],
       include: ['src/**/*.{ts,tsx}'],
       exclude: [
@@ -282,8 +281,7 @@ export default defineConfig({
         'src/test-setup.ts',
         'src/vite-env.d.ts',
         // shadcn/ui primitives + cn() helper are vendor-copy code per
-        // the shadcn convention; mirror sonar.coverage.exclusions so
-        // the local report matches what SonarCloud measures.
+        // the shadcn convention, so leave them out of the report.
         'src/components/ui/**',
         'src/lib/utils.ts',
       ],

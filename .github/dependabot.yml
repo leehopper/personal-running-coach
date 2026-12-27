@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: nuget
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps):"
     groups:
@@ -13,14 +13,18 @@ updates:
           - patch
     ignore:
       - dependency-name: "WolverineFx*"
+      # Move StyleCop by hand: rule changes can break the build.
+      - dependency-name: StyleCop.Analyzers
 
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps):"
     groups:
+      vitest:
+        patterns: [vitest, "@vitest/*"]
       minor-and-patch:
         update-types:
           - minor
@@ -28,13 +32,15 @@ updates:
     ignore:
       - dependency-name: eslint
         update-types: [version-update:semver-major]
+      - dependency-name: "@eslint/js"
+        update-types: [version-update:semver-major]
       - dependency-name: typescript
         update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "ci(deps):"
     groups:
@@ -46,13 +52,19 @@ updates:
   - package-ecosystem: docker
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps):"
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: "chore(deps):"
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]

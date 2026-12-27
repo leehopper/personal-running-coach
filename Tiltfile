@@ -9,6 +9,5 @@ dc_resource('web',
   labels=['frontend'])
 
 dc_resource('postgres', labels=['infra'])
-dc_resource('redis', labels=['infra'])
 dc_resource('pgadmin', labels=['infra'])
 dc_resource('aspire-dashboard', labels=['infra'])
