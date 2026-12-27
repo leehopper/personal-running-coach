@@ -36,6 +36,8 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: typescript
         update-types: [version-update:semver-major]
+      # Move these together by hand: core needs an older api than the group picks.
+      - dependency-name: "@opentelemetry/*"
 
   - package-ecosystem: github-actions
     directory: /
