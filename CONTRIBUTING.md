@@ -20,7 +20,7 @@ Run `npm ci` in `frontend/`. Use `npm run dev` for the local server. Run `npm ru
 
 From the root, run `dotnet tool restore` and `dotnet build backend/RunCoach.slnx -c Release`. Release builds emit [the OpenAPI schema](backend/openapi/swagger.json). Run `npm run codegen` in `frontend/` and include the regenerated client and schema with the contract change. CI checks both for drift.
 
-Run `EVAL_CACHE_MODE=Replay dotnet test --solution backend/RunCoach.slnx` with Docker available. Changes to prompts, schemas, models or assembled messages can invalidate the [eval fixtures](docs/architecture.md#eval-cache). Review changed answers and their metadata before committing them.
+Run `dotnet test --solution backend/RunCoach.slnx` with Docker available. Changes to prompts, schemas, models or assembled messages can invalidate the [eval fixtures](docs/architecture.md#eval-cache). Review changed answers and their metadata before committing them.
 
 ## Pull requests
 
@@ -34,6 +34,6 @@ To use local hooks, run `npm ci` then `npx lefthook install` at the root. The Op
 
 Sam's 13 scenarios are adapted: the profile was revised after the answers were recorded, and matching mentions in the answers were updated. The model did not generate fresh answers for the revised profile.
 
-Set the cache mode to Replay for normal development. Auto can record if a key is present. Run `bash backend/tests/scripts/check-prompt-hashes.sh` from the repository root. The manifest checks YAML bytes. Changes to the runner or model settings can also cause cache misses.
+Tests replay cached answers by default, even when a key is present. Only `EVAL_CACHE_MODE=Record` makes live calls. Run `bash backend/tests/scripts/check-prompt-hashes.sh` from the repository root. The manifest checks YAML bytes. Changes to the runner or model settings can also cause cache misses.
 
 Live recording requires an Anthropic key. It sends data to Anthropic and can incur charges. Only record intentional model input changes. Inspect the results before committing them.

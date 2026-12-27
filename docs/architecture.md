@@ -34,6 +34,6 @@ The 13 scenarios for Sam are adapted fixtures. The profile was revised after the
 
 The eval suite builds the same requests as the recording path. Its disk cache groups responses by client, scenario, iteration and request hash. The hash depends on the messages and model metadata. A judge prompt may include the first model's reply, so an edit can invalidate both entries.
 
-Set `EVAL_CACHE_MODE=Replay` for offline model tests. A guard throws on an unexpected miss before a provider call. Some tests explicitly skip scenarios with no recording. A separate SHA-256 manifest checks the prompt files. It cannot detect changes to assembled runner data.
+Eval tests run in Replay mode by default and make no model calls, even when an API key is present. A guard throws on an unexpected miss before a provider call. Some tests explicitly skip scenarios with no recording. A separate SHA-256 manifest checks the prompt files. It cannot detect changes to assembled runner data.
 
-Record and Auto with a configured key can call Anthropic. Replaying an answer tests the surrounding code against that fixture. The same model can give a different answer today.
+Only `EVAL_CACHE_MODE=Record` with a configured key calls Anthropic, and those calls are billed. Replaying an answer tests the surrounding code against that fixture. The same model can give a different answer today.

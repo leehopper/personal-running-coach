@@ -37,10 +37,10 @@ In a second terminal, run `cd frontend && npm run dev`. Open <https://localhost:
 
 ## Tests
 
-Backend integration tests start PostgreSQL through Testcontainers. Keep Docker running. Replay uses the checked-in model answers without an API key. Sam's 13 scenarios are adapted: the profile was revised after the answers were recorded, and matching mentions in the answers were updated. The model did not generate fresh answers for the revised profile. See [the eval cache](docs/architecture.md#eval-cache) for what a miss means.
+Backend integration tests start PostgreSQL through Testcontainers. Keep Docker running. Replay is the default. It uses the checked-in model answers and never calls the API, even when a key is present. Sam's 13 scenarios are adapted: the profile was revised after the answers were recorded, and matching mentions in the answers were updated. The model did not generate fresh answers for the revised profile. See [the eval cache](docs/architecture.md#eval-cache) for what a miss means.
 
 ```sh
-EVAL_CACHE_MODE=Replay dotnet test --solution backend/RunCoach.slnx
+dotnet test --solution backend/RunCoach.slnx
 (cd frontend && npm run build && npx vitest run && npx eslint . && npx prettier --check .)
 ```
 

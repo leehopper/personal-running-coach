@@ -474,12 +474,11 @@ public sealed class PlanGenerationEvalTests : EvalTestBase
         // via the documented workflow; gating it unconditionally would make the fixture unrecordable.
         // No paid call is issued by this check, the on-disk lookup short-circuits before
         // CreateSonnetScenarioRunAsync.
-        var effectiveMode = ResolveEffectiveMode(CacheMode, IsApiKeyConfigured);
-        if (effectiveMode == EvalCacheMode.Replay && !SonnetFixtureExists("plan.dated-event.macro"))
+        if (CacheMode == EvalCacheMode.Replay && !SonnetFixtureExists("plan.dated-event.macro"))
         {
             Assert.Skip(
                 "Eval fixture 'plan.dated-event.macro' not yet recorded (fixture missing); "
-                + "skipping until present.");
+                + "run with EVAL_CACHE_MODE=Record to record it.");
         }
 
         // Arrange -- anchored horizon, ~9 weeks out from a pinned local "today".

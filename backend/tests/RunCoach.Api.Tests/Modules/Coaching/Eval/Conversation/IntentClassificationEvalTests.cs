@@ -64,7 +64,6 @@ public sealed class IntentClassificationEvalTests : EvalTestBase
         }
 
         // Arrange
-        var effectiveMode = ResolveEffectiveMode(CacheMode, IsApiKeyConfigured);
         var matrix = new IntentConfusionMatrix();
         var predictions = new List<object>();
         var regressions = new List<string>();
@@ -78,7 +77,7 @@ public sealed class IntentClassificationEvalTests : EvalTestBase
             // Replay-only, PER-SCENARIO skip: an un-recorded scenario is skipped on its own so it
             // never disables the zero-regression gate on the already-recorded scenarios (and never
             // issues a live call on a cache miss). A Record run still records it.
-            if (effectiveMode == EvalCacheMode.Replay && !HaikuFixtureExists(fixtureName))
+            if (CacheMode == EvalCacheMode.Replay && !HaikuFixtureExists(fixtureName))
             {
                 skipped.Add(scenario.Id);
                 continue;
@@ -99,12 +98,20 @@ public sealed class IntentClassificationEvalTests : EvalTestBase
             new { Matrix = matrix.ToSnapshot(), Predictions = predictions, Skipped = skipped },
             TestContext.Current.CancellationToken);
 
+        if (skipped.Count > 0)
+        {
+            TestContext.Current.AddWarning(
+                $"Unrecorded intent scenarios were not checked: {string.Join(", ", skipped)}. "
+                + "Run with EVAL_CACHE_MODE=Record to record them.");
+        }
+
         // Nothing recorded yet (fresh checkout before the recording), skip rather than
         // assert over an empty matrix.
         if (matrix.Total == 0)
         {
             Assert.Skip(
-                "No conversation intent-classifier fixtures recorded yet (fixture missing); skipping until present.");
+                "No conversation intent-classifier fixtures recorded yet (fixture missing); "
+                + "run with EVAL_CACHE_MODE=Record to record them.");
         }
 
         // Assert

@@ -7,21 +7,15 @@ namespace RunCoach.Api.Tests.Modules.Coaching.Eval;
 public enum EvalCacheMode
 {
     /// <summary>
-    /// Default mode. Behaves as Record when an API key is available,
-    /// Replay when no API key is configured.
-    /// </summary>
-    Auto,
-
-    /// <summary>
-    /// Live API calls with response caching enabled.
-    /// Requires a valid Anthropic API key.
-    /// </summary>
-    Record,
-
-    /// <summary>
-    /// Cache-only mode. No API calls are made. Cache misses throw
-    /// a descriptive exception indicating which scenario needs re-recording.
-    /// Used in CI for deterministic, zero-cost test runs.
+    /// Default, cache-only mode, whether or not an API key is configured. No API calls
+    /// are made. Cache misses throw a descriptive exception indicating which client
+    /// needs re-recording.
     /// </summary>
     Replay,
+
+    /// <summary>
+    /// Live, billed API calls with response caching enabled. Must be requested
+    /// explicitly and requires a valid Anthropic API key.
+    /// </summary>
+    Record,
 }

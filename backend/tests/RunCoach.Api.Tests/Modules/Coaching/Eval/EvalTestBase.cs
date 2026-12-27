@@ -29,8 +29,9 @@ namespace RunCoach.Api.Tests.Modules.Coaching.Eval;
 /// Sam and editing the age, weight and height. These answers came from the
 /// earlier profile. The model did not run again for these edits.
 ///
-/// Use <c>EVAL_CACHE_MODE=Replay</c> to block live calls. Auto selects Record
-/// when a key is present. Cache keys include model metadata and request content.
+/// Replay is the default and blocks live calls even when a key is present. Only
+/// <c>EVAL_CACHE_MODE=Record</c> makes billed calls. Cache keys include model metadata
+/// and request content.
 /// A miss in Replay fails the test unless the scenario explicitly skips absent fixtures.
 /// See <c>backend/tests/scripts</c> for the recording and manifest checks.
 /// </summary>
@@ -71,17 +72,15 @@ public abstract class EvalTestBase : IAsyncDisposable
     protected EvalTestBase()
     {
         _settings = LoadSettings();
-        CacheMode = ParseCacheMode();
+        CacheMode = ResolveCacheMode(Environment.GetEnvironmentVariable("EVAL_CACHE_MODE"), IsApiKeyConfigured);
         Assembler = new ContextAssembler(CreatePromptStore(), TimeProvider.System, NullLogger<ContextAssembler>.Instance);
 
-        var effectiveMode = ResolveEffectiveMode(CacheMode, IsApiKeyConfigured);
         TestContext.Current.SendDiagnosticMessage(
-            "[EvalTestBase] EVAL_CACHE_MODE={0}, Effective={1}, ApiKeyConfigured={2}",
+            "[EvalTestBase] CacheMode={0}, ApiKeyConfigured={1}",
             CacheMode,
-            effectiveMode,
             IsApiKeyConfigured);
 
-        if (effectiveMode == EvalCacheMode.Replay)
+        if (CacheMode == EvalCacheMode.Replay)
         {
             // Replay mode: same client pipeline as Record (for matching cache keys) but with
             // a ReplayGuardChatClient wrapper that throws descriptive errors on cache miss,
@@ -98,14 +97,7 @@ public abstract class EvalTestBase : IAsyncDisposable
             _haikuReportingConfig = CreateReplayConfig(
                 "haiku", dummyClient, _settings.JudgeModelId, 1024);
         }
-        else if (effectiveMode == EvalCacheMode.Record && !IsApiKeyConfigured)
-        {
-            throw new InvalidOperationException(
-                "EVAL_CACHE_MODE=Record requires a valid Anthropic API key. " +
-                "Set the key via user-secrets ('dotnet user-secrets set Anthropic:ApiKey <key>') " +
-                "or the ANTHROPIC_API_KEY environment variable.");
-        }
-        else if (IsApiKeyConfigured)
+        else
         {
             // Record mode: real API clients with caching.
             var anthropicClient = new AnthropicClient(new ClientOptions
@@ -121,7 +113,6 @@ public abstract class EvalTestBase : IAsyncDisposable
                 "haiku", anthropicClient, _settings.JudgeModelId, 1024);
         }
 
-        // If Auto mode and no API key, configs stay null, CanRunEvals is false.
         EnsureOutputDirectory();
     }
 
@@ -140,7 +131,7 @@ public abstract class EvalTestBase : IAsyncDisposable
 
     /// <summary>
     /// Gets a value indicating whether eval tests can execute.
-    /// True when an API key is available (Record/Auto) OR when in Replay mode (cache-only).
+    /// Always true once constructed, because Record without an API key throws in the constructor.
     /// Tests should use this instead of <see cref="IsApiKeyConfigured"/> to guard eval execution.
     /// </summary>
     protected bool CanRunEvals => _sonnetReportingConfig is not null;
@@ -202,39 +193,40 @@ public abstract class EvalTestBase : IAsyncDisposable
     }
 
     /// <summary>
-    /// Parses a cache mode value. When <paramref name="envValue"/> is provided, it is used directly;
-    /// otherwise the method falls back to the EVAL_CACHE_MODE environment variable.
-    /// Case-insensitive, defaults to Auto.
+    /// Chooses the cache mode. A configured key never selects live calls by itself:
+    /// unset or blank means Replay, and only an explicit "Record" goes live.
     /// </summary>
-    /// <param name="envValue">
-    /// Optional cache mode string to parse. Pass explicitly in tests to avoid mutating process state
-    /// via <see cref="Environment.SetEnvironmentVariable"/>. When <c>null</c>, the method reads
-    /// from the EVAL_CACHE_MODE environment variable (backward-compatible production code path).
-    /// </param>
-    internal static EvalCacheMode ParseCacheMode(string? envValue = null)
+    /// <param name="value">The raw EVAL_CACHE_MODE value, or <c>null</c> when unset.</param>
+    /// <param name="hasApiKey">Whether an Anthropic API key is configured.</param>
+    /// <returns>The mode to run in.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The value is not recognized, or Record was requested without an API key.
+    /// </exception>
+    internal static EvalCacheMode ResolveCacheMode(string? value, bool hasApiKey)
     {
-        envValue ??= Environment.GetEnvironmentVariable("EVAL_CACHE_MODE");
-        if (string.IsNullOrWhiteSpace(envValue))
+        var requested = value?.Trim();
+        if (string.IsNullOrEmpty(requested)
+            || string.Equals(requested, nameof(EvalCacheMode.Replay), StringComparison.OrdinalIgnoreCase))
         {
-            return EvalCacheMode.Auto;
+            return EvalCacheMode.Replay;
         }
 
-        return Enum.TryParse<EvalCacheMode>(envValue, ignoreCase: true, out var mode)
-            ? mode
-            : EvalCacheMode.Auto;
-    }
-
-    /// <summary>
-    /// Resolves the effective mode: Auto becomes Record (if API key) or Replay (if no key).
-    /// </summary>
-    internal static EvalCacheMode ResolveEffectiveMode(EvalCacheMode mode, bool hasApiKey)
-    {
-        if (mode != EvalCacheMode.Auto)
+        if (!string.Equals(requested, nameof(EvalCacheMode.Record), StringComparison.OrdinalIgnoreCase))
         {
-            return mode;
+            throw new InvalidOperationException(
+                $"Unknown EVAL_CACHE_MODE '{requested}'. Leave it unset or use Replay for cached answers, " +
+                "or use Record for live, billed calls.");
         }
 
-        return hasApiKey ? EvalCacheMode.Record : EvalCacheMode.Replay;
+        if (!hasApiKey)
+        {
+            throw new InvalidOperationException(
+                "EVAL_CACHE_MODE=Record requires a valid Anthropic API key. " +
+                "Set the key via user-secrets ('dotnet user-secrets set Anthropic:ApiKey <key>') " +
+                "or the ANTHROPIC_API_KEY environment variable.");
+        }
+
+        return EvalCacheMode.Record;
     }
 
     /// <summary>
@@ -367,12 +359,11 @@ public abstract class EvalTestBase : IAsyncDisposable
     /// <param name="fixtureName">The Sonnet answer fixture name; the judge fixture is <c>{fixtureName}.judge</c>.</param>
     protected void SkipUnlessAnswerAndJudgeFixturesRecorded(string fixtureName)
     {
-        var effectiveMode = ResolveEffectiveMode(CacheMode, IsApiKeyConfigured);
-        if (effectiveMode == EvalCacheMode.Replay
+        if (CacheMode == EvalCacheMode.Replay
             && (!SonnetFixtureExists(fixtureName) || !HaikuFixtureExists($"{fixtureName}.judge")))
         {
             Assert.Skip(
-                $"Eval fixture '{fixtureName}' not yet recorded (fixture missing); skipping until present.");
+                $"Eval fixture '{fixtureName}' not yet recorded (fixture missing); run with EVAL_CACHE_MODE=Record to record it.");
         }
     }
 
