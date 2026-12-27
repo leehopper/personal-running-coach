@@ -23,7 +23,7 @@ RunCoach is in development and runs on your own machine. You can't train with it
 - **A saved run can't be edited or deleted,** and runs can't be imported from a watch or another app.
 - **It isn't ready to host.** Read the [known limits](SECURITY.md#known-limits) first.
 
-The tests use recorded or stand-in model answers. The current version hasn't been checked from start to finish against a live model. [Start here](https://github.com/leehopper/personal-running-coach/issues/38) lists what is planned.
+The tests use recorded or stand-in model answers. The current version hasn't been checked from start to finish against a live model. [Start here](https://github.com/leehopper/personal-running-coach/issues/1) lists what is planned.
 
 ## Quick start
 
