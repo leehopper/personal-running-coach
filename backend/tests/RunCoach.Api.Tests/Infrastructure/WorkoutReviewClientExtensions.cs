@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Marten;
+using Microsoft.Extensions.DependencyInjection;
 using RunCoach.Api.Modules.Training.Adaptation;
 
 namespace RunCoach.Api.Tests.Infrastructure;
@@ -26,6 +28,20 @@ internal static class WorkoutReviewClientExtensions
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var review = await response.Content.ReadFromJsonAsync<WorkoutReviewDto>(cancellationToken: ct);
         return review!;
+    }
+
+    /// <summary>Reads what the review decided from its stored result. The endpoint reports only the status.</summary>
+    /// <param name="services">The app's services.</param>
+    /// <param name="userId">The runner who owns the log.</param>
+    /// <param name="workoutLogId">The saved log.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The decision, or null when the review is pending or failed.</returns>
+    public static async Task<AdaptationKind?> GetReviewDecisionAsync(
+        this IServiceProvider services, Guid userId, Guid workoutLogId, CancellationToken ct)
+    {
+        await using var session = services.GetRequiredService<IDocumentStore>().QuerySession(userId.ToString());
+        var review = await session.LoadAsync<WorkoutReviewDocument>(workoutLogId, ct);
+        return review?.AdaptationKind;
     }
 
     /// <summary>Waits until the review is no longer pending.</summary>

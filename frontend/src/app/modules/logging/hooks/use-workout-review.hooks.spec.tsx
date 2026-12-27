@@ -11,7 +11,10 @@ import { planApi } from '~/api/plan.api'
 import { clearXsrfCookie, PatchedRequest, seedXsrfCookie } from '~/api/test-helpers'
 import { workoutLogApi } from '~/api/workout-log.api'
 import { authSlice, loggedOut } from '~/modules/auth/store/auth.slice'
-import { workoutReviewSlice } from '~/modules/logging/store/workout-review.slice'
+import {
+  storePendingReviews,
+  workoutReviewSlice,
+} from '~/modules/logging/store/workout-review.slice'
 import {
   REVIEW_FAILED_MESSAGE,
   REVIEW_GIVE_UP_MS,
@@ -40,7 +43,7 @@ const json = (body: unknown, status = 200): Response =>
   })
 
 const review = (workoutLogId: string, status: WorkoutReviewStatus): Response =>
-  json({ workoutLogId, status, adaptationKind: null })
+  json({ workoutLogId, status })
 
 const makeStore = () =>
   configureStore({
@@ -57,6 +60,7 @@ describe('useWorkoutReview', () => {
   let fetchMock: ReturnType<typeof vi.fn>
   let reviewResponse: (workoutLogId: string) => Response
   let nextLogId: string
+  let responseDelayMs: number
 
   const callsTo = (path: string): number =>
     fetchMock.mock.calls.filter((call) => (call[0] as Request).url.includes(path)).length
@@ -77,10 +81,14 @@ describe('useWorkoutReview', () => {
   beforeEach(async () => {
     vi.useFakeTimers()
     store = makeStore()
+    responseDelayMs = 0
     reviewResponse = (id) => review(id, WorkoutReviewStatus.Pending)
     fetchMock = vi.fn().mockImplementation((input: Request) => {
       const reviewedId = /logs\/([^/]+)\/review/.exec(input.url)?.[1]
-      if (reviewedId !== undefined) return Promise.resolve(reviewResponse(reviewedId))
+      if (reviewedId !== undefined) {
+        const response = reviewResponse(reviewedId)
+        return new Promise((resolve) => setTimeout(() => resolve(response), responseDelayMs))
+      }
       if (input.url.includes('/plan/current')) return Promise.resolve(json({ planId: 'plan-1' }))
       if (input.url.includes('/timeline')) return Promise.resolve(json({ turns: [] }))
       if (input.url.includes('/logs/confirm'))
@@ -105,6 +113,7 @@ describe('useWorkoutReview', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+    sessionStorage.clear()
     clearXsrfCookie()
   })
 
@@ -197,6 +206,40 @@ describe('useWorkoutReview', () => {
     await saveRun('log-1')
     await advance(REVIEW_GIVE_UP_MS + REVIEW_POLL_INTERVAL_MS)
     expect(pendingIds()).toEqual([])
+  })
+
+  it('reads the result before giving up when the runner returns late', async () => {
+    await saveRun('log-1')
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => {
+      store.dispatch(apiSlice.internalActions.onFocusLost())
+    })
+    const before = callsTo('/review')
+    await advance(REVIEW_GIVE_UP_MS * 2)
+    expect(callsTo('/review')).toBe(before)
+    hidden.mockRestore()
+    responseDelayMs = 500
+
+    reviewResponse = (id) => review(id, WorkoutReviewStatus.Failed)
+    act(() => {
+      store.dispatch(apiSlice.internalActions.onFocus())
+    })
+    await advance(REVIEW_POLL_INTERVAL_MS + responseDelayMs + SETTLE_MS)
+
+    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith(REVIEW_FAILED_MESSAGE, { id: 'log-1' })
+  })
+
+  it('restores pending reviews after a reload', async () => {
+    const pending = [{ workoutLogId: 'log-1', savedAt: Date.now() }]
+    storePendingReviews(pending)
+    expect(makeStore().getState().workoutReview.pending).toEqual(pending)
+  })
+
+  it('ignores stored reviews it cannot read', () => {
+    sessionStorage.setItem('runcoach-pending-reviews', '[{"workoutLogId":1}]')
+    expect(makeStore().getState().workoutReview.pending).toEqual([])
+    sessionStorage.setItem('runcoach-pending-reviews', '{')
+    expect(makeStore().getState().workoutReview.pending).toEqual([])
   })
 
   it('forgets pending reviews on sign-out', async () => {

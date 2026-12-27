@@ -8,7 +8,8 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// Default <see cref="IWorkoutReviewService"/> over Wolverine's durable local queue. Program.cs
 /// configures the queue so one runner's reviews run in order.
 /// </summary>
-public sealed class WorkoutReviewService(IMessageBus bus, IDocumentStore store) : IWorkoutReviewService
+public sealed class WorkoutReviewService(IMessageBus bus, IDocumentStore store, TimeProvider timeProvider)
+    : IWorkoutReviewService
 {
     /// <inheritdoc />
     public async Task EnqueueAsync(Guid workoutLogId, Guid userId, ConfirmedLogReply? reply)
@@ -33,7 +34,7 @@ public sealed class WorkoutReviewService(IMessageBus bus, IDocumentStore store) 
 
         // The group keeps one runner's reviews in order. Each review reads the score left by the last.
         await bus.PublishAsync(
-                new ReviewWorkout(workoutLogId, userId, reply),
+                new ReviewWorkout(workoutLogId, userId, timeProvider.GetUtcNow(), reply),
                 new DeliveryOptions { TenantId = tenantId, GroupId = tenantId })
             .ConfigureAwait(false);
     }
@@ -46,7 +47,6 @@ public sealed class WorkoutReviewService(IMessageBus bus, IDocumentStore store) 
 
         return new WorkoutReviewDto(
             workoutLogId,
-            review?.Status ?? WorkoutReviewStatus.Pending,
-            review?.AdaptationKind);
+            review?.Status ?? WorkoutReviewStatus.Pending);
     }
 }

@@ -38,7 +38,6 @@ export const GetApiV1WorkoutsLogsWorkoutLogIdReviewParams = zod.strictObject({
 export const GetApiV1WorkoutsLogsWorkoutLogIdReviewResponse = zod.strictObject({
   workoutLogId: zod.uuid(),
   status: zod.union([zod.literal(0), zod.literal(1), zod.literal(2)]),
-  adaptationKind: zod.union([zod.literal(0), zod.literal(1), zod.literal(2)]),
 })
 
 export const PostApiV1WorkoutsLogsQueryBody = zod.strictObject({

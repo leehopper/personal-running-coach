@@ -12,6 +12,7 @@ using RunCoach.Api.Modules.Coaching;
 using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Coaching.Conversation;
 using RunCoach.Api.Modules.Coaching.Models.Structured;
+using RunCoach.Api.Modules.Coaching.Onboarding;
 using RunCoach.Api.Modules.Coaching.Onboarding.Entities;
 using RunCoach.Api.Modules.Identity.Contracts;
 using RunCoach.Api.Modules.Training.Adaptation;
@@ -140,7 +141,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             cancellationToken: ct);
         (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
             WorkoutReviewStatus.Reviewed);
-        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb,
             because: "an off-plan log is a no-op absorb");
 
@@ -171,7 +172,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb);
 
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "a Green Level 0 absorb is deterministic");
@@ -206,7 +207,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Nudge);
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "an L1 micro-adjust is deterministic — no LLM call");
 
@@ -252,7 +253,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "the L2 path makes exactly one structured-output call");
 
@@ -468,7 +469,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
 
         // Assert 2, the retried invocation re-evaluated (a second LLM call) and committed.
         retriedBody!.WorkoutLogId.Should().Be(failedBody.WorkoutLogId, because: "A retry replays the same log id");
-        (await client.GetReviewAsync(retriedBody.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, retriedBody.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(
             2, because: "the released marker let the retried invocation re-run the full evaluation");
@@ -569,10 +570,10 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             cancellationToken: ct);
         var fridayBody = await friday.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(thursdayBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, thursdayBody!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb,
             because: "an in-zone log inside the cooldown absorbs without re-firing");
-        (await client.GetReviewAsync(fridayBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, fridayBody!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb);
 
         StubCoachingLlm.StructuredCallCount.Should().Be(
@@ -648,7 +649,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb,
             because: "the on-target log itself absorbs — the referral rides alongside, not instead");
 
@@ -690,7 +691,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb,
             because: "a score-driven L1 on a completed log absorbs — there is no missed session to swap");
 
@@ -729,7 +730,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         amber.StatusCode.Should().Be(HttpStatusCode.Created);
         var amberBody = await amber.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        (await client.GetReviewAsync(amberBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
+        (await Factory.Services.GetReviewDecisionAsync(userId, amberBody!.WorkoutLogId, ct)).Should().Be(
             AdaptationKind.Absorb,
             because: "the cooldown dead-zone suppresses a would-be second restructure");
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "only the crossing log reached the LLM");
@@ -791,7 +792,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             cancellationToken: ct);
 
         // Assert 2, the retry restructures; the referral did not double-append.
-        (await client.GetReviewAsync(retriedBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        (await Factory.Services.GetReviewDecisionAsync(userId, retriedBody!.WorkoutLogId, ct)).Should().Be(AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(2, because: "the released marker re-ran the evaluation");
         var retriedEvents = await FetchPlanEventsAsync(userId, planId, ct);
         retriedEvents.OfType<SafetySignalRaised>().Should().ContainSingle(
@@ -909,12 +910,14 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             // Assert. Both runs are saved, and the second review waits for the first.
             (await GetLogsByUserAsync(userId, ct)).Should().HaveCount(2);
             (await client.GetReviewAsync(first, ct)).Should().Be(
-                new WorkoutReviewDto(first, WorkoutReviewStatus.Pending, AdaptationKind: null));
+                new WorkoutReviewDto(first, WorkoutReviewStatus.Pending));
             (await client.GetReviewAsync(second, ct)).Status.Should().Be(WorkoutReviewStatus.Pending);
 
             release.Set();
-            (await client.WaitForReviewAsync(first, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
-            (await client.WaitForReviewAsync(second, ct)).AdaptationKind.Should().Be(
+            await client.WaitForReviewAsync(first, ct);
+            (await Factory.Services.GetReviewDecisionAsync(userId, first, ct)).Should().Be(AdaptationKind.Restructure);
+            await client.WaitForReviewAsync(second, ct);
+            (await Factory.Services.GetReviewDecisionAsync(userId, second, ct)).Should().Be(
                 AdaptationKind.Absorb, because: "the second review reads the cooldown the first one stored");
         }
         finally
@@ -941,7 +944,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
 
         // Assert
-        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        (await Factory.Services.GetReviewDecisionAsync(userId, body!.WorkoutLogId, ct)).Should().Be(AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(2);
         (await FetchPlanEventsAsync(userId, planId, ct)).OfType<PlanAdaptedFromLog>().Should().ContainSingle();
     }
@@ -966,6 +969,43 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         StubCoachingLlm.StructuredCallCount.Should().Be(ReviewWorkoutHandler.MaxAttempts);
         (await GetLogsByUserAsync(userId, ct)).Should().ContainSingle();
         (await FetchPlanEventsAsync(userId, planId, ct)).Should().HaveCount(SeededStreamLength);
+    }
+
+    [Theory]
+    [InlineData("Felt empty out there. Honestly I have been feeling suicidal.", SafetyTier.Red)]
+    [InlineData("Sharp pain in my right knee from about halfway.", SafetyTier.Amber)]
+    public async Task Review_PlanReplacedBeforeItRuns_ShowsTheSafetyMessageOnTheCurrentPlan(
+        string note, SafetyTier expectedTier)
+    {
+        // Arrange. The run is logged against the first plan, then the runner's current plan changes.
+        // The saved score would restructure the first plan if the review still changed it.
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var replacedPlanId = Guid.NewGuid();
+        var currentPlanId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, replacedPlanId, ct);
+        await SeedSignalStateAsync(userId, replacedPlanId, rollingScore: 2.0, ct);
+        await using (var session = Factory.Services.GetRequiredService<IDocumentStore>()
+            .LightweightSession(userId.ToString()))
+        {
+            session.Events.StartStream<PlanProjectionDto>(
+                currentPlanId,
+                [.. StubPlanGenerationService.BuildCanonicalSequence(
+                    currentPlanId, userId, goal: "Replacement plan", GeneratedAt, replacedPlanId).ToEvents()]);
+            session.Store(new OnboardingView { Id = userId, UserId = userId, CurrentPlanId = currentPlanId });
+            await session.SaveChangesAsync(ct);
+        }
+
+        // Act
+        await PostLogAsync(client, token, UnderPerformingTempoRequest(notes: note), ct);
+
+        // Assert
+        (await LoadTurnsAsync(userId, currentPlanId, ct)).Should().ContainSingle()
+            .Which.Role.Should().Be(ConversationRole.SystemSafety);
+        (await FetchPlanEventsAsync(userId, currentPlanId, ct)).OfType<SafetySignalRaised>()
+            .Should().ContainSingle().Which.SafetyTier.Should().Be(expectedTier);
+        (await FetchPlanEventsAsync(userId, replacedPlanId, ct)).OfType<PlanAdaptedFromLog>().Should().BeEmpty();
+        StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "a replaced plan is not worth a model call");
     }
 
     [Fact]

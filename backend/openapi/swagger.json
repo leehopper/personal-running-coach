@@ -3320,7 +3320,6 @@
       },
       "WorkoutReviewDto": {
         "required": [
-          "adaptationKind",
           "status",
           "workoutLogId"
         ],
@@ -3332,9 +3331,6 @@
           },
           "status": {
             "$ref": "#/components/schemas/WorkoutReviewStatus"
-          },
-          "adaptationKind": {
-            "$ref": "#/components/schemas/AdaptationKind"
           }
         },
         "additionalProperties": false

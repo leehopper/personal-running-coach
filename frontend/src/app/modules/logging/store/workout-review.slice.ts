@@ -14,15 +14,43 @@ export interface WorkoutReviewState {
   pending: PendingWorkoutReview[]
 }
 
-const initialState: WorkoutReviewState = { pending: [] }
+const STORAGE_KEY = 'runcoach-pending-reviews'
+
+const isPendingReview = (value: unknown): value is PendingWorkoutReview =>
+  typeof value === 'object' &&
+  value !== null &&
+  'workoutLogId' in value &&
+  typeof value.workoutLogId === 'string' &&
+  'savedAt' in value &&
+  typeof value.savedAt === 'number'
+
+// Storage can be blocked, and its content can be anything. Either way the app still works,
+// it only stops following reviews after a reload.
+const readPending = (): PendingWorkoutReview[] => {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored.filter(isPendingReview) : []
+  } catch {
+    return []
+  }
+}
+
+/** Keeps the pending reviews in this tab, so they survive a page reload. */
+export const storePendingReviews = (pending: PendingWorkoutReview[]): void => {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pending))
+  } catch {
+    // See readPending.
+  }
+}
 
 /**
  * Remembers which saved runs still have a plan review running, so the shell can follow them
- * from any page. A page reload starts empty, and loads the current plan anyway.
+ * from any page. The store saves the list with `storePendingReviews`.
  */
 export const workoutReviewSlice = createSlice({
   name: 'workoutReview',
-  initialState,
+  initialState: (): WorkoutReviewState => ({ pending: readPending() }),
   reducers: {
     reviewSettled: (state, action: PayloadAction<string>) => {
       state.pending = state.pending.filter((review) => review.workoutLogId !== action.payload)
@@ -30,7 +58,7 @@ export const workoutReviewSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(loggedOut, () => initialState)
+      .addCase(loggedOut, () => ({ pending: [] }))
       .addMatcher(
         isAnyOf(
           workoutLogApi.endpoints.createWorkoutLog.matchFulfilled,

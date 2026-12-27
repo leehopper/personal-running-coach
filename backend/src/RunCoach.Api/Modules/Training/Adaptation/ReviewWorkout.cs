@@ -8,5 +8,6 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// </summary>
 /// <param name="WorkoutLogId">The saved log to review.</param>
 /// <param name="UserId">The runner who owns the log. Also the message's tenant.</param>
+/// <param name="RequestedAt">When the review was queued. A result stored later already covers this request.</param>
 /// <param name="Reply">The chat reply to post after the review, or null for a run saved from the form.</param>
-public sealed record ReviewWorkout(Guid WorkoutLogId, Guid UserId, ConfirmedLogReply? Reply);
+public sealed record ReviewWorkout(Guid WorkoutLogId, Guid UserId, DateTimeOffset RequestedAt, ConfirmedLogReply? Reply);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, type Dispatch } from 'react'
+import { QueryStatus } from '@reduxjs/toolkit/query'
 import { useDispatch } from 'react-redux'
 
 import { conversationApi } from '~/api/conversation.api'
@@ -15,7 +16,7 @@ import {
 } from '~/modules/coaching/models/conversation.model'
 import type { StructuredLogDraft } from '~/api/generated'
 import { loggedOut } from '~/modules/auth/store/auth.slice'
-import type { AppDispatch } from '~/modules/app/app.store'
+import type { AppDispatch, RootState } from '~/modules/app/app.store'
 
 import { createSseDecoder, toCoachStreamFrame } from '~/modules/coaching/coach-stream.helpers'
 
@@ -61,6 +62,8 @@ export interface CoachStreamError {
 export interface UseCoachStreamReturn {
   /** The optimistic user bubble for the in-flight exchange, or null when idle. */
   pendingUserMessage: string | null
+  /** The turn id the server saves that bubble under, or null when idle. */
+  pendingTurnId: string | null
   /** The coach reply accumulating token-by-token (local state, not the cache). */
   streamingText: string
   /** True while a request is open, the composer disables on this. */
@@ -75,6 +78,7 @@ export interface UseCoachStreamReturn {
 
 interface CoachStreamState {
   pendingUserMessage: string | null
+  pendingTurnId: string | null
   streamingText: string
   isStreaming: boolean
   safety: CoachSafetyNotice | null
@@ -84,6 +88,7 @@ interface CoachStreamState {
 
 const INITIAL_STATE: CoachStreamState = {
   pendingUserMessage: null,
+  pendingTurnId: null,
   streamingText: '',
   isStreaming: false,
   safety: null,
@@ -92,7 +97,7 @@ const INITIAL_STATE: CoachStreamState = {
 }
 
 type CoachStreamAction =
-  | { type: 'start'; message: string }
+  | { type: 'start'; message: string; turnId: string }
   | { type: 'token'; delta: string }
   | { type: 'safety'; notice: CoachSafetyNotice }
   | { type: 'card'; card: CoachCard }
@@ -106,6 +111,7 @@ const reducer = (state: CoachStreamState, action: CoachStreamAction): CoachStrea
     case 'start':
       return {
         pendingUserMessage: action.message,
+        pendingTurnId: action.turnId,
         streamingText: '',
         isStreaming: true,
         safety: null,
@@ -283,6 +289,11 @@ export const useCoachStream = (): UseCoachStreamReturn => {
 
   const appendTimelineTurn = useCallback(
     (turn: ConversationTimelineTurnDto): void => {
+      const cached = reduxDispatch((_, getState: () => RootState) =>
+        conversationApi.endpoints.getConversationTimeline.select(undefined)(getState()),
+      )
+      // A finished plan review reloads the timeline at any moment, so the turn may be here already.
+      if (cached.data?.turns.some((existing) => existing.turnId === turn.turnId) === true) return
       const patch = reduxDispatch(
         conversationApi.util.updateQueryData('getConversationTimeline', undefined, (draft) => {
           draft.turns.push(turn)
@@ -295,8 +306,9 @@ export const useCoachStream = (): UseCoachStreamReturn => {
       // it back. Fall back to invalidating the `Conversation` tag: RTK defers the
       // invalidation behind the in-flight GET and refetches the server-persisted
       // turns once it settles. On the warm path the recipe patches in place and
-      // produces patches, so this fallback is skipped (no extra fetch).
-      if (patch.patches.length === 0) {
+      // produces patches, so this fallback is skipped (no extra fetch). A reload that is
+      // still in flight can predate this turn and overwrite it, so that also reloads again.
+      if (patch.patches.length === 0 || cached.status === QueryStatus.pending) {
         reduxDispatch(conversationApi.util.invalidateTags(['Conversation']))
       }
     },
@@ -308,7 +320,7 @@ export const useCoachStream = (): UseCoachStreamReturn => {
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
-      dispatch({ type: 'start', message })
+      dispatch({ type: 'start', message, turnId: clientMessageId })
 
       try {
         await ensureXsrfSeed()
@@ -376,6 +388,7 @@ export const useCoachStream = (): UseCoachStreamReturn => {
 
   return {
     pendingUserMessage: state.pendingUserMessage,
+    pendingTurnId: state.pendingTurnId,
     streamingText: state.streamingText,
     isStreaming: state.isStreaming,
     safety: state.safety,

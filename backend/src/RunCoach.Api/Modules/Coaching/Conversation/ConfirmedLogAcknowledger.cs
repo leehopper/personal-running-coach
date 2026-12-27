@@ -6,7 +6,7 @@ namespace RunCoach.Api.Modules.Coaching.Conversation;
 
 /// <summary>
 /// Default <see cref="IConfirmedLogAcknowledger"/>. Uses a fixed reply when the review failed or
-/// the model cannot write one.
+/// the model cannot write one. Other failures reach the caller, which runs the review message again.
 /// </summary>
 public sealed partial class ConfirmedLogAcknowledger(
     IWorkoutLogRepository workoutLogs,
@@ -26,17 +26,7 @@ public sealed partial class ConfirmedLogAcknowledger(
         ArgumentNullException.ThrowIfNull(reply);
         ArgumentNullException.ThrowIfNull(outcome);
 
-        // Composing and saving are caught separately so the log names the step that failed.
-        string content;
-        try
-        {
-            content = await ComposeAsync(userId, workoutLogId, reply.Draft, outcome, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            LogAckCompositionFailed(logger, userId, ex);
-            return;
-        }
+        var content = await ComposeAsync(userId, workoutLogId, reply.Draft, outcome, ct).ConfigureAwait(false);
 
         // The receipt comes from the confirmed numbers, never from the model.
         var draft = reply.Draft;
@@ -48,35 +38,18 @@ public sealed partial class ConfirmedLogAcknowledger(
             OccurredOn: draft.OccurredOn,
             CompletionStatus: draft.CompletionStatus);
 
-        try
-        {
-            // The turn id derives from the client message id, so a repeat appends nothing.
-            await bus.InvokeForTenantAsync<ConversationTurnPostedResponse>(
-                    userId.ToString(),
-                    new PostCoachConversationTurn(userId, reply.ClientMessageId, content, IsErrored: false, LoggedRun: loggedRun),
-                    ct)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            LogAckPersistenceFailed(logger, userId, ex);
-        }
+        // The turn id derives from the client message id, so a repeat appends nothing.
+        await bus.InvokeForTenantAsync<ConversationTurnPostedResponse>(
+                userId.ToString(),
+                new PostCoachConversationTurn(userId, reply.ClientMessageId, content, IsErrored: false, LoggedRun: loggedRun),
+                ct)
+            .ConfigureAwait(false);
     }
 
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "The model could not write the reply to a confirmed log; posting the fixed reply instead.")]
     private static partial void LogAckGenerationFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Composing the reply to a confirmed log failed for user {UserId}; the log is saved without a reply.")]
-    private static partial void LogAckCompositionFailed(ILogger logger, Guid userId, Exception exception);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Saving the reply to a confirmed log failed for user {UserId}; the log is saved without a reply.")]
-    private static partial void LogAckPersistenceFailed(ILogger logger, Guid userId, Exception exception);
 
     private async Task<string> ComposeAsync(
         Guid userId,

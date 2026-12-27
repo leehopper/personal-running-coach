@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using RunCoach.Api.Modules.Coaching.Adaptation;
@@ -16,6 +17,7 @@ namespace RunCoach.Api.Tests.Modules.Training.Adaptation;
 public sealed class ReviewWorkoutHandlerTests
 {
     private static readonly Guid UserId = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly DateTimeOffset Now = new(2026, 6, 24, 9, 0, 0, TimeSpan.Zero);
     private static readonly Guid WorkoutLogId = new("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static readonly ConfirmedLogReply Reply = new(
         new Guid("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
@@ -33,6 +35,8 @@ public sealed class ReviewWorkoutHandlerTests
 
     private readonly IDocumentSession _session = Substitute.For<IDocumentSession>();
     private readonly IAdaptationEvaluationDispatcher _dispatcher = Substitute.For<IAdaptationEvaluationDispatcher>();
+    private readonly IWorkoutLogRepository _workoutLogs = Substitute.For<IWorkoutLogRepository>();
+    private readonly FakeTimeProvider _time = new(Now);
     private readonly IConfirmedLogAcknowledger _acknowledger = Substitute.For<IConfirmedLogAcknowledger>();
 
     [Fact]
@@ -139,14 +143,88 @@ public sealed class ReviewWorkoutHandlerTests
         _acknowledger.ReceivedCalls().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Handle_FailedAfterThisMessageWasQueued_DoesNothing()
+    {
+        // Arrange. A double save queued two messages, and the first one already failed.
+        StorePreviousFailure(completedAt: Now.AddSeconds(1));
+
+        // Act
+        await HandleAsync(Reply);
+
+        // Assert
+        _dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_FailedBeforeThisMessageWasQueued_ReviewsAgain()
+    {
+        // Arrange
+        StorePreviousFailure(completedAt: Now.AddSeconds(-1));
+        _dispatcher.EvaluateAsync(WorkoutLogId, UserId, Arg.Any<CancellationToken>())
+            .Returns(AdaptationResponseDto.Adapted(AdaptationKind.Absorb));
+
+        // Act
+        await HandleAsync(reply: null);
+
+        // Assert
+        StoredReview().Status.Should().Be(WorkoutReviewStatus.Reviewed);
+    }
+
+    [Fact]
+    public async Task Handle_EvaluationReachesItsLimit_RecordsAFailedReview_OnTheFirstAttempt()
+    {
+        // Arrange. The evaluation hangs until its own limit cancels it.
+        _dispatcher.EvaluateAsync(WorkoutLogId, UserId, Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+                return AdaptationResponseDto.Adapted(AdaptationKind.Absorb);
+            });
+
+        // Act
+        var handling = HandleAsync(reply: null);
+        _time.Advance(ReviewWorkoutHandler.EvaluationTimeout);
+        await handling;
+
+        // Assert
+        StoredReview().Status.Should().Be(WorkoutReviewStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Handle_ReplyFails_IsRetried_AndTheLastAttemptStillStoresTheResult()
+    {
+        // Arrange
+        _dispatcher.EvaluateAsync(WorkoutLogId, UserId, Arg.Any<CancellationToken>())
+            .Returns(AdaptationResponseDto.Adapted(AdaptationKind.Nudge));
+        _acknowledger.AcknowledgeAsync(
+                Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ConfirmedLogReply>(), Arg.Any<AdaptationResponseDto>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("append failed"));
+
+        // Act
+        var firstAttempt = () => HandleAsync(Reply);
+
+        // Assert
+        await firstAttempt.Should().ThrowAsync<InvalidOperationException>();
+        _session.DidNotReceive().Store(Arg.Any<WorkoutReviewDocument[]>());
+
+        await HandleAsync(Reply, ReviewWorkoutHandler.MaxAttempts);
+        StoredReview().Status.Should().Be(WorkoutReviewStatus.Reviewed);
+    }
+
+    private void StorePreviousFailure(DateTimeOffset completedAt) =>
+        _session.LoadAsync<WorkoutReviewDocument>(WorkoutLogId, Arg.Any<CancellationToken>())
+            .Returns(new WorkoutReviewDocument(WorkoutLogId, WorkoutReviewStatus.Failed, null, completedAt));
+
     private Task HandleAsync(ConfirmedLogReply? reply, int attempts = 1, CancellationToken? ct = null) =>
         ReviewWorkoutHandler.Handle(
-            new ReviewWorkout(WorkoutLogId, UserId, reply),
+            new ReviewWorkout(WorkoutLogId, UserId, Now, reply),
             new Envelope { Attempts = attempts },
             _session,
             _dispatcher,
+            _workoutLogs,
             _acknowledger,
-            TimeProvider.System,
+            _time,
             NullLogger<ReviewWorkoutHandler>.Instance,
             ct ?? TestContext.Current.CancellationToken);
 

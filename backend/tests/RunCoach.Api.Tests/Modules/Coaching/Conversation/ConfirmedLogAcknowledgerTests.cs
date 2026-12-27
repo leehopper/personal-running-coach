@@ -108,9 +108,9 @@ public sealed class ConfirmedLogAcknowledgerTests
     }
 
     [Fact]
-    public async Task AcknowledgeAsync_AckPersistenceFails_DoesNotThrow()
+    public async Task AcknowledgeAsync_AckPersistenceFails_Propagates_SoTheReplyIsRetried()
     {
-        // Arrange. A failed append must not fail the review that already committed.
+        // Arrange
         var (sut, deps) = CreateSut();
         deps.Bus.InvokeForTenantAsync<ConversationTurnPostedResponse>(
                 Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<TimeSpan?>())
@@ -120,7 +120,7 @@ public sealed class ConfirmedLogAcknowledgerTests
         var act = () => sut.AcknowledgeAsync(UserId, WorkoutLogId, Request(), deps.Outcome, TestContext.Current.CancellationToken);
 
         // Assert
-        await act.Should().NotThrowAsync();
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]

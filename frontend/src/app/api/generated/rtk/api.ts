@@ -659,7 +659,6 @@ export type WorkoutReviewStatus = 0 | 1 | 2
 export type WorkoutReviewDto = {
   workoutLogId: string
   status: WorkoutReviewStatus
-  adaptationKind: AdaptationKind
 }
 export type WorkoutLogDto = {
   workoutLogId: string

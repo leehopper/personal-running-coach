@@ -7,6 +7,7 @@ using RunCoach.Api.Modules.Coaching;
 using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Coaching.Models;
 using RunCoach.Api.Modules.Coaching.Models.Structured;
+using RunCoach.Api.Modules.Coaching.Onboarding;
 using RunCoach.Api.Modules.Coaching.Sanitization;
 using RunCoach.Api.Modules.Training.Models;
 using RunCoach.Api.Modules.Training.Plan;
@@ -240,6 +241,15 @@ public sealed partial class EvaluateAdaptationHandler
         await AppendAmberReferralIfRequiredAsync(session, planId, cmd.WorkoutLogId, safety, logger, ct)
             .ConfigureAwait(false);
 
+        // The runner can replace the plan while the review waits. Leave the old plan alone, and
+        // spare the model call. ReviewWorkoutHandler copies a safety message to the current plan.
+        var profile = await session.LoadAsync<OnboardingView>(cmd.UserId, ct).ConfigureAwait(false);
+        if (profile?.CurrentPlanId is { } currentPlanId && currentPlanId != planId)
+        {
+            LogReplacedPlanNoOp(logger, cmd.WorkoutLogId, planId);
+            return RecordAndReturn(idempotency, cmd.WorkoutLogId, AdaptationKind.Absorb);
+        }
+
         // (6) rehydrate the prior signal state through the validating factory
         //     boundary; a plan with no adaptation history starts from Initial.
         var stateDocument = await session
@@ -363,6 +373,31 @@ public sealed partial class EvaluateAdaptationHandler
         policies.OnException<EventStreamUnexpectedMaxEventIdException>()
             .RetryTimes(MaxConcurrencyRetries)
             .Then.MoveToErrorQueue();
+    }
+
+    /// <summary>
+    /// Finds the safety message that an earlier evaluation of this log committed to a plan. A failed
+    /// model call keeps the referral but releases the idempotency marker, so the retried evaluation
+    /// must not append a second one. Events staged on this session are not visible here, which is
+    /// fine because the handler appends at most one per run. A plan stream stays short, so a full
+    /// fetch is cheap. The null check covers substituted sessions in unit tests.
+    /// </summary>
+    /// <param name="session">Tenant session.</param>
+    /// <param name="planId">The plan stream to search.</param>
+    /// <param name="workoutLogId">The log that raised the message.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The committed message, or null.</returns>
+    internal static async Task<SafetySignalRaised?> FindSafetySignalAsync(
+        IDocumentSession session,
+        Guid planId,
+        Guid workoutLogId,
+        CancellationToken ct)
+    {
+        var events = await session.Events.FetchStreamAsync(planId, token: ct).ConfigureAwait(false);
+        return events?
+            .Select(e => e.Data)
+            .OfType<SafetySignalRaised>()
+            .FirstOrDefault(signal => signal.TriggeringWorkoutLogId == workoutLogId);
     }
 
     /// <summary>
@@ -554,7 +589,7 @@ public sealed partial class EvaluateAdaptationHandler
     /// the gate classified Amber and no prior evaluation of this log already
     /// committed one. Extracted from <see cref="Handle"/> so the single safety
     /// append lives outside the escalation control flow; the per-log
-    /// <see cref="ReferralAlreadyRaisedAsync"/> check keeps a marker-released retry
+    /// <see cref="FindSafetySignalAsync"/> check keeps a marker-released retry
     /// (after a committed terminal-L2 failure) from double-appending. The scripted
     /// per-category route, mirroring the Red-tier <see cref="CrisisResponseContent"/>
     /// / <see cref="EmergencyResponseContent"/> routing, is chosen deliberately over
@@ -569,7 +604,7 @@ public sealed partial class EvaluateAdaptationHandler
         CancellationToken ct)
     {
         if (safety.Tier != SafetyTier.Amber
-            || await ReferralAlreadyRaisedAsync(session, planId, workoutLogId, ct).ConfigureAwait(false))
+            || await FindSafetySignalAsync(session, planId, workoutLogId, ct).ConfigureAwait(false) is not null)
         {
             return;
         }
@@ -581,28 +616,6 @@ public sealed partial class EvaluateAdaptationHandler
             planId,
             new SafetySignalRaised(workoutLogId, SafetyTier.Amber, safety.Category, referral));
         LogAmberReferralAppended(logger, workoutLogId, planId, safety.Category);
-    }
-
-    /// <summary>
-    /// True when a prior evaluation of this log already committed its Amber
-    /// referral: a caught terminal L2 failure persists the referral but releases
-    /// the idempotency marker, so the retried evaluation re-runs in full and must
-    /// not append a second one. Reads the committed stream, events
-    /// staged on this session are invisible to the fetch, which is fine because
-    /// the handler appends at most one referral per run. A plan stream stays
-    /// short (the seeded sequence plus one event per adaptation), so a
-    /// full fetch is cheap; the null-coalesce covers substituted sessions in unit
-    /// tests (Marten itself returns an empty list for an unknown stream).
-    /// </summary>
-    private static async Task<bool> ReferralAlreadyRaisedAsync(
-        IDocumentSession session,
-        Guid planId,
-        Guid workoutLogId,
-        CancellationToken ct)
-    {
-        var events = await session.Events.FetchStreamAsync(planId, token: ct).ConfigureAwait(false);
-        return events?.Any(e =>
-            e.Data is SafetySignalRaised signal && signal.TriggeringWorkoutLogId == workoutLogId) ?? false;
     }
 
     /// <summary>
@@ -664,6 +677,12 @@ public sealed partial class EvaluateAdaptationHandler
         Level = LogLevel.Information,
         Message = "Adaptation evaluation idempotent replay workoutLogId={WorkoutLogId} user={UserId}")]
     private static partial void LogIdempotentReplay(ILogger logger, Guid workoutLogId, Guid userId);
+
+    [LoggerMessage(
+        EventId = 13,
+        Level = LogLevel.Information,
+        Message = "Adaptation evaluation left a replaced plan unchanged workoutLogId={WorkoutLogId} planId={PlanId}")]
+    private static partial void LogReplacedPlanNoOp(ILogger logger, Guid workoutLogId, Guid planId);
 
     [LoggerMessage(
         EventId = 2,

@@ -76,6 +76,7 @@ import { CoachChat } from './coach-chat.component'
 
 const idleStream = (overrides: Partial<UseCoachStreamReturn> = {}): UseCoachStreamReturn => ({
   pendingUserMessage: null,
+  pendingTurnId: null,
   streamingText: '',
   isStreaming: false,
   safety: null,
@@ -437,6 +438,15 @@ describe('CoachChat', () => {
 
     expect(screen.getByTestId('turn-meta')).toHaveTextContent('10:05')
     vi.useRealTimers()
+  })
+
+  it('hides the live bubble once the reloaded timeline holds the saved message', () => {
+    timelineMock.mockReturnValue({ data: { turns: [userTurn('how was my run?')] } })
+    streamMock.mockReturnValue(
+      idleStream({ pendingUserMessage: 'how was my run?', pendingTurnId: 'u1', isStreaming: true }),
+    )
+    renderChat()
+    expect(screen.getAllByText('how was my run?')).toHaveLength(1)
   })
 
   it('refreshes liveTime on a direct non-null -> different-non-null pendingUserMessage transition', () => {

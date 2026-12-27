@@ -74,7 +74,7 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
             WorkoutReviewStatus.Reviewed);
-        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Absorb, because: "an off-plan run is absorbed");
+        (await Factory.Services.GetReviewDecisionAsync(userId, body.WorkoutLogId, ct)).Should().Be(AdaptationKind.Absorb, because: "an off-plan run is absorbed");
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "absorb runs no structured LLM call");
         StubCoachingLlm.GenerateCallCount.Should().Be(1, because: "the ack is the only LLM call on the absorb path");
 
@@ -141,7 +141,7 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
             WorkoutReviewStatus.Reviewed);
-        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        (await Factory.Services.GetReviewDecisionAsync(userId, body.WorkoutLogId, ct)).Should().Be(AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "the L2 restructure makes exactly one structured call");
 
         (await FetchPlanEventsAsync(userId, planId, ct)).OfType<PlanAdaptedFromLog>().Should().ContainSingle(
@@ -171,7 +171,7 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
             WorkoutReviewStatus.Reviewed);
-        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Nudge);
+        (await Factory.Services.GetReviewDecisionAsync(userId, body.WorkoutLogId, ct)).Should().Be(AdaptationKind.Nudge);
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "a deterministic L1 nudge runs no structured LLM call");
         StubCoachingLlm.GenerateCallCount.Should().Be(1, because: "the ack is the only LLM call on the nudge path");
 
