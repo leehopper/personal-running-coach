@@ -7,7 +7,7 @@ import { ThemeToggle } from './theme-toggle.component'
 
 const STORAGE_KEY = 'runcoach-theme'
 
-// jsdom ships no `matchMedia`; ThemeProvider needs it to resolve `system`.
+// Stubs `matchMedia` so each test can set the OS preference behind `system`.
 let prefersDark = false
 
 const ensureLocalStorage = (): void => {

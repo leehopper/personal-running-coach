@@ -1,4 +1,4 @@
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 
 // jsdom does not implement ResizeObserver, which Radix UI primitives
 // (RadioGroup, ScrollArea, Dialog, …) reference via @radix-ui/react-use-size.

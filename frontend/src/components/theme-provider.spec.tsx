@@ -6,8 +6,8 @@ import { STORAGE_KEY, ThemeProvider } from './theme-provider'
 import { useTheme } from './theme-context'
 import type { ReactNode } from 'react'
 
-// jsdom ships no `matchMedia`; the ThemeProvider needs it to resolve the
-// `system` preference. This mock lets each test pin the OS preference.
+// ThemeProvider reads `matchMedia` to resolve the `system` preference. This
+// stub lets each test set and flip the OS preference.
 let prefersDark = false
 const mediaListeners = new Set<() => void>()
 

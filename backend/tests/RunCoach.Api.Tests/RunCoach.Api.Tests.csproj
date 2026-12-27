@@ -13,10 +13,6 @@
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
-    <!-- Override the MSBuild integration that xunit.v3 3.2.2 transitively
-         pulls in (1.9.1, MTP 1.x) — see Directory.Packages.props for the
-         TypeLoadException context. -->
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
@@ -42,8 +38,8 @@
   <ItemGroup>
     <!--
       Copy the xUnit v3 runner config next to the built assembly so the runner
-      picks up `parallelizeTestCollections: false` at execution time. The
-      assembly-level [CollectionBehavior(DisableTestParallelization = true)]
+      picks up `parallelMode: none` at execution time. The
+      assembly-level [Parallelization(Mode = ParallelMode.None)]
       attribute is the primary mechanism (see Infrastructure/AssemblyInfo.cs);
       this file is the belt-and-suspenders runner-side override.
     -->

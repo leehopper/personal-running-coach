@@ -1,4 +1,6 @@
 using RunCoach.Api.Tests.Infrastructure;
+using Xunit.Sdk;
+using Xunit.v3;
 
 // One PostgreSqlContainer per test assembly. The fixture is
 // created before any test runs and disposed after the last test completes;
@@ -26,4 +28,4 @@ using RunCoach.Api.Tests.Infrastructure;
 // Trade-off: total wall-clock test time grows, but the suite is reliable.
 // If suite runtime becomes a concern, the future fix is to partition the
 // shared database into separate databases or schemas for each collection.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Parallelization(Mode = ParallelMode.None)]
