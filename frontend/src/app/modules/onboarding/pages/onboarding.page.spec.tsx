@@ -102,7 +102,7 @@ describe('OnboardingPage gating', () => {
     refetchUnitsMock.mockClear()
     refetchStateMock.mockClear()
     preferredUnitsResolutionMock.mockReturnValue(unitsResolution())
-    getOnboardingStateMock.mockReturnValue(stateQuery({ isError: true, error: { status: 404 } }))
+    getOnboardingStateMock.mockReturnValue(stateQuery({ data: null }))
     putUnitPreferenceTrigger.mockClear()
     putUnitPreferenceUnwrap.mockReset()
     putUnitPreferenceUnwrap.mockResolvedValue({ preferredUnits: PreferredUnits.Miles })
@@ -134,13 +134,13 @@ describe('OnboardingPage gating', () => {
     expect(screen.queryByTestId('onboarding-form-stub')).toBeNull()
   })
 
-  it('shows a retry on a non-404 onboarding-state error', () => {
+  it('shows a retry on an onboarding-state error', () => {
     getOnboardingStateMock.mockReturnValue(stateQuery({ isError: true, error: { status: 500 } }))
     render(<OnboardingPage />)
     expect(screen.getByTestId('onboarding-state-error')).toBeInTheDocument()
   })
 
-  it('renders a blank form when no onboarding stream exists yet (404)', () => {
+  it('renders a blank form when no onboarding stream exists yet', () => {
     render(<OnboardingPage />)
     const form = screen.getByTestId('onboarding-form-stub')
     expect(form).toHaveAttribute('data-units', String(PreferredUnits.Kilometers))

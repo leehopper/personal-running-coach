@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiSlice } from '~/api/api-slice'
 import { PreferredUnits } from '~/api/generated'
@@ -18,6 +19,8 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+
+const selectState = onboardingApi.endpoints.getOnboardingState.select(undefined)
 
 const notStarted = (): Response => json({ title: 'Not Found', status: 404 }, 404)
 
@@ -60,7 +63,7 @@ describe('a runner with no onboarding record', () => {
     window.history.pushState({}, '', '/')
   })
 
-  it('goes from / to the onboarding form and stops asking for the state', async () => {
+  it('goes from / to the onboarding form and asks for the state once', async () => {
     render(<App />)
 
     expect(await screen.findByTestId('onboarding-units-field')).toBeInTheDocument()
@@ -69,36 +72,56 @@ describe('a runner with no onboarding record', () => {
     // Leave time for a remount loop to show itself.
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
     expect(screen.getByTestId('onboarding-units-field')).toBeInTheDocument()
-    expect(stateRequests).toBeLessThanOrEqual(3)
+    expect(stateRequests).toBe(1)
   })
 
-  it('keeps the same form mounted while the 404 refetches', async () => {
+  it('keeps typed answers while the state refetches', async () => {
+    const user = userEvent.setup()
     render(<App />)
-    const field = await screen.findByTestId('onboarding-units-field')
-    await waitFor(() => {
-      expect(
-        onboardingApi.endpoints.getOnboardingState.select(undefined)(store.getState()),
-      ).toEqual(expect.objectContaining({ isError: true }))
-    })
+    const narrative = await screen.findByTestId('narrative-field')
+    await user.type(narrative, 'Back from a calf strain')
 
     let finish: ((response: Response) => void) | undefined
     respondToState = () =>
       new Promise((resolve) => {
         finish = resolve
       })
-    const before = stateRequests
     act(() => {
       store.dispatch(apiSlice.util.invalidateTags(['Onboarding']))
     })
     await waitFor(() => {
-      expect(stateRequests).toBe(before + 1)
+      expect(stateRequests).toBe(2)
     })
-    expect(screen.getByTestId('onboarding-units-field')).toBe(field)
+    expect(screen.getByTestId('narrative-field')).toBe(narrative)
 
-    await act(async () => {
-      finish?.(notStarted())
-      await Promise.resolve()
+    finish?.(notStarted())
+    await waitFor(() => {
+      expect(selectState(store.getState()).status).toBe('fulfilled')
     })
-    expect(screen.getByTestId('onboarding-units-field')).toBe(field)
+    expect(screen.getByTestId('narrative-field')).toBe(narrative)
+    expect(narrative).toHaveValue('Back from a calf strain')
+  })
+
+  it('offers a retry when the state fails to load, then shows the form', async () => {
+    const user = userEvent.setup()
+    respondToState = () => json({ title: 'Unavailable' }, 503)
+    render(<App />)
+    const retry = await screen.findByRole('button', { name: /retry/i })
+
+    respondToState = notStarted
+    await user.click(retry)
+    expect(await screen.findByTestId('onboarding-units-field')).toBeInTheDocument()
+  })
+
+  it('forgets the missing record when the session expires', async () => {
+    render(<App />)
+    await screen.findByTestId('onboarding-units-field')
+
+    act(() => {
+      store.dispatch(loggedOut())
+    })
+    await waitFor(() => {
+      expect(selectState(store.getState()).isUninitialized).toBe(true)
+    })
   })
 })

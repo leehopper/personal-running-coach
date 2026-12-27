@@ -9,7 +9,11 @@ import { AppErrorBoundary } from '~/error-boundary/app-error-boundary'
 import { useGlobalErrorReporter } from '~/error-boundary/use-global-error-reporter'
 import { ShellLayout } from '~/modules/app/components/shell-layout/shell-layout.component'
 import { RequireAuth } from '~/modules/auth/components/require-auth.component'
-import { useAuthBootstrap, useAuthBroadcastListener } from '~/modules/auth/hooks/auth.hooks'
+import {
+  useAuthBootstrap,
+  useAuthBroadcastListener,
+  useClearCacheOnSessionEnd,
+} from '~/modules/auth/hooks/auth.hooks'
 import { CoachPage } from '~/modules/coaching/pages/coach.page'
 import { HistoryPage } from '~/modules/logging/pages/history.page'
 import { LogPage } from '~/modules/logging/pages/log.page'
@@ -42,12 +46,6 @@ interface OnboardingRedirectGuardProps {
   fullScreen?: boolean
 }
 
-const isErrorStatus = (error: unknown, expected: number): boolean => {
-  if (typeof error !== 'object' || error === null) return false
-  const candidate = error as { status?: unknown }
-  return candidate.status === expected
-}
-
 /**
  * Inline route guard that consults `getOnboardingState` and routes the
  * authenticated user based on whether onboarding has finished. Sits
@@ -60,11 +58,11 @@ const isErrorStatus = (error: unknown, expected: number): boolean => {
  *                                        Navigate to `/`.
  *
  * Loading state: render a tiny role="status" placeholder so the route
- * does not flash the wrong page before the first answer lands. A 404 means "no
+ * does not flash the wrong page before the state lands. `null` means "no
  * stream yet", by definition incomplete, so the home guard redirects to
  * `/onboarding` while the onboarding guard renders its children.
  *
- * Non-404 errors render an inline retry alert instead of falling through
+ * Errors render an inline retry alert instead of falling through
  * to the redirect arm, otherwise a 5xx on `/` would bounce the user to
  * `/onboarding`, where the same query keeps failing and the guard sends
  * them back, producing an oscillation.
@@ -75,14 +73,10 @@ export const OnboardingRedirectGuard = ({
   children,
   fullScreen = true,
 }: OnboardingRedirectGuardProps): ReactElement => {
-  const { data, isLoading, isError, error, refetch } = useGetOnboardingStateQuery(undefined)
+  const { data, isLoading, isError, refetch } = useGetOnboardingStateQuery(undefined)
   const heightClass = fullScreen ? 'min-h-screen' : 'min-h-full'
-  // The 404 stays on the cache entry while it refetches, but `isLoading` turns
-  // true again because there is still no data. `OnboardingPage` reads the same
-  // query, so unmounting it here would refetch on every remount, forever.
-  const isNotStarted = isErrorStatus(error, 404)
 
-  if (isLoading && !isNotStarted) {
+  if (isLoading) {
     return (
       <div
         role="status"
@@ -94,11 +88,7 @@ export const OnboardingRedirectGuard = ({
     )
   }
 
-  // 404 = no stream yet = onboarding is incomplete by definition.
-  const isComplete = data?.isComplete ?? false
-  const hasFatalError = isError && !isNotStarted
-
-  if (hasFatalError) {
+  if (isError) {
     return (
       <div
         role="alert"
@@ -121,6 +111,8 @@ export const OnboardingRedirectGuard = ({
     )
   }
 
+  // No stream yet = onboarding is incomplete by definition.
+  const isComplete = data?.isComplete ?? false
   if (expectComplete && isComplete) {
     return <Navigate to={redirectTo} replace />
   }
@@ -137,6 +129,7 @@ export const OnboardingRedirectGuard = ({
 const AppShell = () => {
   useAuthBootstrap()
   useAuthBroadcastListener()
+  useClearCacheOnSessionEnd()
   useGlobalErrorReporter()
 
   return (

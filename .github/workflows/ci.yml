@@ -172,6 +172,8 @@ jobs:
           ConnectionStrings__runcoach: Host=localhost;Port=5432;Database=runcoach;Username=runcoach;Password=runcoach_dev
           Anthropic__ApiKey: placeholder
       - name: Run browser tests
+        # Shorter than the job limit, so a hang still uploads the report.
+        timeout-minutes: 10
         run: npm run e2e
         working-directory: frontend
       - name: Upload report on failure

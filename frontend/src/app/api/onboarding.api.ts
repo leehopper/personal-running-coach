@@ -8,8 +8,17 @@ import type {
 // Submit completed topics together so the route guard can read the saved state.
 export const onboardingApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
-    getOnboardingState: builder.query<OnboardingStateDto, undefined>({
-      query: () => ({ url: '/v1/onboarding/state', method: 'GET' }),
+    // The API answers 404 until the runner first submits. Store that as `null`
+    // rather than as an error: RTK Query refetches an errored query on every
+    // mount and reports it as loading again, which kept unmounting the form.
+    getOnboardingState: builder.query<OnboardingStateDto | null, undefined>({
+      query: () => ({
+        url: '/v1/onboarding/state',
+        method: 'GET',
+        validateStatus: ({ ok, status }) => ok || status === 404,
+      }),
+      transformResponse: (body: OnboardingStateDto, meta) =>
+        meta?.response?.status === 404 ? null : body,
       providesTags: ['Onboarding'],
     }),
     submitStructuredAnswers: builder.mutation<OnboardingStateDto, SubmitStructuredAnswersRequest>({

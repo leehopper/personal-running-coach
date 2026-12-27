@@ -16,12 +16,6 @@ import {
   type OnboardingFormFields,
 } from '~/modules/onboarding/schemas/onboarding-form.schema'
 
-/** RTK Query surfaces an opaque error union; treat a 404 as "no stream yet". */
-const isErrorStatus = (error: unknown, expected: number): boolean => {
-  if (typeof error !== 'object' || error === null) return false
-  return 'status' in error && error.status === expected
-}
-
 interface RetryPanelProps {
   message: string
   testId: string
@@ -128,8 +122,7 @@ export const OnboardingPage = (): ReactElement => {
   const {
     data: stateDto,
     isLoading: stateLoading,
-    isError: stateIsError,
-    error: stateError,
+    isError: stateFatalError,
     refetch: refetchState,
   } = useGetOnboardingStateQuery(undefined)
 
@@ -167,17 +160,11 @@ export const OnboardingPage = (): ReactElement => {
     }
   }
 
-  // A 404 stays on the cache entry while it refetches, so keep the form mounted
-  // then: `isLoading` turns true again and a remount would drop typed answers.
-  const stateIs404 = isErrorStatus(stateError, 404)
-  const stateFatalError = stateIsError && !stateIs404
-
-  // 404 -> no stream yet -> a fresh, blank form; 200 -> hydrate the resumed answers.
+  // null -> no stream yet -> a fresh, blank form; otherwise -> hydrate the resumed answers.
   // A units change overrides with the re-seeded (unit-converted) values.
-  const hydrated =
-    stateDto !== undefined
-      ? hydrateOnboardingFormFields(stateDto, units)
-      : makeDefaultOnboardingFormFields()
+  const hydrated = stateDto
+    ? hydrateOnboardingFormFields(stateDto, units)
+    : makeDefaultOnboardingFormFields()
 
   return (
     <main
@@ -195,7 +182,7 @@ export const OnboardingPage = (): ReactElement => {
         unitsError={unitsError}
         stateFatalError={stateFatalError}
         isResolved={isResolved}
-        stateLoading={stateLoading && !stateIs404}
+        stateLoading={stateLoading}
         refetchUnits={refetchUnits}
         refetchState={() => {
           void refetchState()

@@ -98,6 +98,20 @@ describe('onboardingApi query factories', () => {
     expect(request.url).toContain('/api/v1/onboarding/state')
   })
 
+  it('reads a 404 as "no record yet" and any other failure as an error', async () => {
+    const store = makeStore()
+    const { getOnboardingState } = onboardingApi.endpoints
+    fetchMock.mockImplementation(() => jsonResponse({ title: 'Not Found' }, 404))
+    const missing = await store.dispatch(getOnboardingState.initiate(undefined))
+    expect(missing).toMatchObject({ data: null, isSuccess: true })
+
+    fetchMock.mockImplementation(() => jsonResponse({ title: 'Unavailable' }, 503))
+    const failed = await store.dispatch(
+      getOnboardingState.initiate(undefined, { forceRefetch: true }),
+    )
+    expect(failed).toMatchObject({ isError: true, error: { status: 503 } })
+  })
+
   it('posts the structured answers to /api/v1/onboarding/answers', async () => {
     const store = makeStore()
     const body = sampleRequest()

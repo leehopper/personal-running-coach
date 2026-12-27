@@ -202,12 +202,11 @@ describe('App', () => {
 // OnboardingRedirectGuard branch coverage
 
 describe('OnboardingRedirectGuard', () => {
-  it('renders children when a 404 is returned and expectComplete=true', () => {
+  it('renders children when there is no onboarding record and expectComplete=true', () => {
     getOnboardingStateMock.mockReturnValue({
-      data: undefined,
+      data: null,
       isLoading: false,
-      isError: true,
-      error: { status: 404 },
+      isError: false,
       refetch: vi.fn(),
     })
     renderGuard({ expectComplete: true, redirectTo: '/', startAt: '/onboarding' })
@@ -215,12 +214,11 @@ describe('OnboardingRedirectGuard', () => {
     expect(screen.queryByTestId('location')).not.toBeInTheDocument()
   })
 
-  it('navigates to /onboarding when a 404 is returned and expectComplete=false', () => {
+  it('navigates to /onboarding when there is no onboarding record and expectComplete=false', () => {
     getOnboardingStateMock.mockReturnValue({
-      data: undefined,
+      data: null,
       isLoading: false,
-      isError: true,
-      error: { status: 404 },
+      isError: false,
       refetch: vi.fn(),
     })
     renderGuard({ expectComplete: false, redirectTo: '/onboarding', startAt: '/' })
@@ -252,7 +250,7 @@ describe('OnboardingRedirectGuard', () => {
     expect(screen.queryByTestId('guarded-content')).not.toBeInTheDocument()
   })
 
-  it('renders the error alert for non-404 errors and clicking Retry calls refetch', async () => {
+  it('renders the error alert for errors and clicking Retry calls refetch', async () => {
     const refetch = vi.fn()
     getOnboardingStateMock.mockReturnValue({
       data: undefined,
@@ -272,8 +270,7 @@ describe('OnboardingRedirectGuard', () => {
     expect(refetch).toHaveBeenCalledOnce()
   })
 
-  // isErrorStatus helper behaviour: status=503 is treated as fatal (non-404)
-  it('renders the error alert for other non-404 status codes (e.g. 503)', () => {
+  it('renders the error alert for other error statuses (e.g. 503)', () => {
     getOnboardingStateMock.mockReturnValue({
       data: undefined,
       isLoading: false,
