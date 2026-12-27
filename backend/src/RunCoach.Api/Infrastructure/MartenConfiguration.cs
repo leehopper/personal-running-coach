@@ -167,6 +167,9 @@ public static class MartenConfiguration
         // `PlanId`; tenancy from the `AllDocumentsAreMultiTenanted` policy above.
         opts.Schema.For<AdaptationSignalStateDocument>();
 
+        // How each saved workout's background review ended. The client polls it.
+        opts.Schema.For<WorkoutReviewDocument>();
+
         opts.Projections.Errors.SkipUnknownEvents = true;
 
         opts.OpenTelemetry.TrackConnections = TrackLevel.Normal;

@@ -25,6 +25,7 @@ const {
   navigateMock,
   locationMock,
   toastErrorMock,
+  toastSuccessMock,
   reportClientErrorMock,
   preferredUnitsMock,
   usePlanMock,
@@ -36,6 +37,7 @@ const {
   navigateMock: vi.fn(),
   locationMock: vi.fn<() => MockLocation>(),
   toastErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
   reportClientErrorMock: vi.fn(),
   preferredUnitsMock: vi.fn<() => PreferredUnits>(),
   usePlanMock: vi.fn(),
@@ -53,7 +55,7 @@ vi.mock('react-router-dom', async (importActual) => ({
   useNavigate: () => navigateMock,
   useLocation: () => locationMock(),
 }))
-vi.mock('sonner', () => ({ toast: { error: toastErrorMock } }))
+vi.mock('sonner', () => ({ toast: { error: toastErrorMock, success: toastSuccessMock } }))
 vi.mock('~/error-boundary/report-client-error', () => ({
   reportClientError: reportClientErrorMock,
 }))
@@ -74,6 +76,7 @@ import { CoachChat } from './coach-chat.component'
 
 const idleStream = (overrides: Partial<UseCoachStreamReturn> = {}): UseCoachStreamReturn => ({
   pendingUserMessage: null,
+  pendingTurnId: null,
   streamingText: '',
   isStreaming: false,
   safety: null,
@@ -437,6 +440,15 @@ describe('CoachChat', () => {
     vi.useRealTimers()
   })
 
+  it('hides the live bubble once the reloaded timeline holds the saved message', () => {
+    timelineMock.mockReturnValue({ data: { turns: [userTurn('how was my run?')] } })
+    streamMock.mockReturnValue(
+      idleStream({ pendingUserMessage: 'how was my run?', pendingTurnId: 'u1', isStreaming: true }),
+    )
+    renderChat()
+    expect(screen.getAllByText('how was my run?')).toHaveLength(1)
+  })
+
   it('refreshes liveTime on a direct non-null -> different-non-null pendingUserMessage transition', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 5, 29, 10, 0))
@@ -632,10 +644,7 @@ describe('CoachChat', () => {
   it('confirms a card through the mutation and dismisses it on success', async () => {
     const user = userEvent.setup()
     const dismissCard = vi.fn()
-    confirmUnwrap.mockResolvedValue({
-      workoutLogId: 'l1',
-      adaptation: { kind: 0, adaptationKind: 0, retryable: false },
-    })
+    confirmUnwrap.mockResolvedValue({ workoutLogId: 'l1' })
     confirmTrigger.mockReturnValue({ unwrap: confirmUnwrap })
     setTimeline([])
     streamMock.mockReturnValue(idleStream({ card: sampleCard, dismissCard }))
@@ -648,6 +657,9 @@ describe('CoachChat', () => {
       clientMessageId: 'cm-1',
     })
     expect(dismissCard).toHaveBeenCalledOnce()
+    expect(toastSuccessMock).toHaveBeenCalledExactlyOnceWith(
+      'Run logged. Your coach will reply shortly.',
+    )
   })
 
   it('keeps the card open and surfaces an error when the confirm fails', async () => {
@@ -666,6 +678,7 @@ describe('CoachChat', () => {
     // to the global error reporter).
     expect(dismissCard).not.toHaveBeenCalled()
     expect(toastErrorMock).toHaveBeenCalledOnce()
+    expect(toastSuccessMock).not.toHaveBeenCalled()
     expect(reportClientErrorMock).toHaveBeenCalledOnce()
     expect(screen.getByTestId('log-confirmation-card')).toBeInTheDocument()
   })

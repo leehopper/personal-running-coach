@@ -163,6 +163,79 @@ describe('useCoachStream', () => {
     expect(timelineTurns(store).some((turn) => turn.kind === 0)).toBe(true)
   })
 
+  it('keeps one copy of each turn when the timeline reloads mid-stream', async () => {
+    const controlled = makeControlledStream()
+    let turns: unknown[] = []
+    fetchMock.mockImplementation((input: unknown) =>
+      Promise.resolve(
+        urlOf(input).includes('/conversation/messages')
+          ? controlled.response
+          : jsonResponse({ turns }),
+      ),
+    )
+    const store = makeStore()
+    await primeTimeline(store)
+    const { result } = renderHook(() => useCoachStream(), { wrapper: makeWrapper(store) })
+    let sendPromise!: Promise<void>
+    act(() => {
+      sendPromise = result.current.send('how was my run?')
+    })
+    await waitFor(() => expect(result.current.pendingTurnId).not.toBeNull())
+    const savedTurn = { kind: 0, turnId: result.current.pendingTurnId }
+
+    // A plan review ends, so the timeline reloads with the saved message.
+    turns = [savedTurn]
+    act(() => {
+      store.dispatch(apiSlice.util.invalidateTags(['Conversation']))
+    })
+    await waitFor(() => expect(timelineTurns(store)).toHaveLength(1))
+
+    controlled.enqueue(frame('token', { delta: 'Well run.' }))
+    controlled.enqueue(frame('done', { turnId: 'coach-turn-1' }))
+    controlled.close()
+    await act(() => sendPromise)
+
+    expect(timelineTurns(store).map((turn) => turn.turnId)).toEqual([
+      savedTurn.turnId,
+      'coach-turn-1',
+    ])
+  })
+
+  it('reloads again when a reload that predates the reply is still in flight', async () => {
+    const controlled = makeControlledStream()
+    let resolveStale!: (response: Response) => void
+    const stale = new Promise<Response>((resolve) => {
+      resolveStale = resolve
+    })
+    const responses = [
+      Promise.resolve(jsonResponse({ turns: [] })),
+      stale,
+      Promise.resolve(jsonResponse({ turns: [{ kind: 1, turnId: 'coach-turn-1' }] })),
+    ]
+    fetchMock.mockImplementation((input: unknown) =>
+      urlOf(input).includes('/conversation/messages')
+        ? Promise.resolve(controlled.response)
+        : responses.shift(),
+    )
+    const store = makeStore()
+    await primeTimeline(store)
+    const { result } = renderHook(() => useCoachStream(), { wrapper: makeWrapper(store) })
+    let sendPromise!: Promise<void>
+    act(() => {
+      sendPromise = result.current.send('how was my run?')
+      store.dispatch(apiSlice.util.invalidateTags(['Conversation']))
+    })
+    controlled.enqueue(frame('token', { delta: 'Well run.' }))
+    controlled.enqueue(frame('done', { turnId: 'coach-turn-1' }))
+    controlled.close()
+    await act(() => sendPromise)
+
+    await act(async () => resolveStale(jsonResponse({ turns: [] })))
+    await waitFor(() =>
+      expect(timelineTurns(store).map((turn) => turn.turnId)).toEqual(['coach-turn-1']),
+    )
+  })
+
   it('surfaces an error frame and retries with a fresh clientMessageId', async () => {
     routeFetch(
       sseResponse([

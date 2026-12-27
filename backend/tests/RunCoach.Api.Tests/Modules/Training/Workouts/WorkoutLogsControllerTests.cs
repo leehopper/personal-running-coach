@@ -5,118 +5,79 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Training.Adaptation;
 using RunCoach.Api.Modules.Training.Workouts;
 
 namespace RunCoach.Api.Tests.Modules.Training.Workouts;
 
 /// <summary>
-/// Unit tests for the <see cref="WorkoutLogsController.CreateLog"/> adaptation
-/// trigger boundary: the synchronous post-commit adaptation
-/// dispatch via the shared <see cref="IAdaptationEvaluationDispatcher"/>, the
-/// <see cref="AdaptationResponseDto"/> envelope riding the 201 body, and the
-/// never-fail-the-create error semantics. The lost-race-to-Kind=Error mapping now
-/// lives in (and is tested by) <see cref="Adaptation.AdaptationEvaluationDispatcherTests"/>;
-/// these tests pin the controller's wiring with substituted
-/// <see cref="IWorkoutLogService"/> + <see cref="IAdaptationEvaluationDispatcher"/>.
+/// Unit tests for how <see cref="WorkoutLogsController"/> hands a saved log to
+/// <see cref="IWorkoutReviewService"/> and reads the result back.
 /// </summary>
 public class WorkoutLogsControllerTests
 {
     [Fact]
-    public async Task CreateLog_DispatchesAdaptation_AfterCreateCommits()
+    public async Task CreateLog_QueuesTheReview_AfterCreateCommits()
     {
         // Arrange
         var userId = Guid.NewGuid();
         var workoutLogId = Guid.NewGuid();
-        var (controller, service, dispatcher) = CreateController(userId, workoutLogId);
+        var (controller, service, reviews) = CreateController(userId, workoutLogId);
         var request = ValidRequest();
         var ct = TestContext.Current.CancellationToken;
 
         // Act
         await controller.CreateLog(request, ct);
 
-        // Assert. Adaptation is evaluated for the committed log id + user id, strictly
-        // AFTER the EF create returned.
+        // Assert
         Received.InOrder(() =>
         {
             service.CreateAsync(userId, request, Arg.Any<CancellationToken>());
-            dispatcher.EvaluateAsync(workoutLogId, userId, Arg.Any<CancellationToken>());
+            reviews.EnqueueAsync(workoutLogId, userId, null);
         });
     }
 
     [Fact]
-    public async Task CreateLog_AdaptedEnvelope_RidesThe201Body()
+    public async Task CreateLog_Saved_QueuesTheReview_AndReturnsTheLogId()
     {
-        // Arrange
+        // Arrange. The service may return an existing id for a repeated key. The controller
+        // queues either way, so a log saved without a queued review still gets one.
         var userId = Guid.NewGuid();
         var workoutLogId = Guid.NewGuid();
-        var expectedEnvelope = AdaptationResponseDto.Adapted(AdaptationKind.Nudge);
-        var (controller, _, _) = CreateController(userId, workoutLogId, expectedEnvelope);
-        var ct = TestContext.Current.CancellationToken;
+        var (controller, _, reviews) = CreateController(userId, workoutLogId);
 
         // Act
-        var actual = await controller.CreateLog(ValidRequest(), ct);
+        var actual = await controller.CreateLog(ValidRequest(), TestContext.Current.CancellationToken);
 
-        // Assert. Envelope passthrough: the dispatcher's response surfaces verbatim.
+        // Assert
         var created = actual.Should().BeOfType<CreatedResult>().Subject;
         created.StatusCode.Should().Be(StatusCodes.Status201Created);
         created.Location.Should().Be($"/api/v1/workouts/logs/{workoutLogId}");
-        created.Value.Should().Be(new CreateWorkoutLogResponseDto(workoutLogId, expectedEnvelope));
+        created.Value.Should().Be(new CreateWorkoutLogResponseDto(workoutLogId));
+        await reviews.Received(1).EnqueueAsync(workoutLogId, userId, null);
     }
 
     [Fact]
-    public async Task CreateLog_ErrorEnvelope_NeverFailsTheCreate()
+    public async Task GetReview_LogNotOwnedByTheRunner_Returns404_WithoutReadingTheReview()
     {
-        // Arrange. The dispatcher mapped a terminal failure (or lost race) to Kind=Error
-        // the create must still answer 201 with that envelope.
-        var userId = Guid.NewGuid();
-        var workoutLogId = Guid.NewGuid();
-        var errorEnvelope = new AdaptationResponseDto
-        {
-            Kind = AdaptationResponseKind.Error,
-            ErrorMessage = "The coach is briefly unavailable.",
-            Retryable = true,
-            RetryAfterSeconds = 30,
-        };
-        var (controller, _, _) = CreateController(userId, workoutLogId, errorEnvelope);
-        var ct = TestContext.Current.CancellationToken;
+        // Arrange. The substitute repository returns null, as it does for another runner's log.
+        var (controller, _, reviews) = CreateController(Guid.NewGuid(), Guid.NewGuid());
 
         // Act
-        var actual = await controller.CreateLog(ValidRequest(), ct);
+        var actual = await controller.GetReview(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         // Assert
-        var created = actual.Should().BeOfType<CreatedResult>().Subject;
-        created.StatusCode.Should().Be(StatusCodes.Status201Created);
-        created.Value.Should().Be(new CreateWorkoutLogResponseDto(workoutLogId, errorEnvelope));
+        actual.Should().BeOfType<NotFoundResult>();
+        reviews.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task CreateLog_ReplayedCreate_DispatchesUnconditionally()
-    {
-        // Arrange. CreateAsync may return an EXISTING log id on a
-        // replayed idempotency key. The controller still dispatches; the handler's
-        // WorkoutLogId-keyed marker makes the re-dispatch a designed no-op (or
-        // recovers a missing evaluation after a crash between the two commits).
-        var userId = Guid.NewGuid();
-        var existingLogId = Guid.NewGuid();
-        var (controller, _, dispatcher) = CreateController(userId, existingLogId);
-        var ct = TestContext.Current.CancellationToken;
-
-        // Act
-        await controller.CreateLog(ValidRequest(), ct);
-
-        // Assert
-        await dispatcher.Received(1).EvaluateAsync(existingLogId, userId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task CreateLog_InvalidLog_Returns400AndNeverDispatches()
+    public async Task CreateLog_InvalidLog_Returns400AndQueuesNothing()
     {
         // Arrange. A domain-invariant rejection means nothing committed, so no
-        // adaptation evaluation may run.
+        // review may be queued.
         var userId = Guid.NewGuid();
-        var (controller, service, dispatcher) = CreateController(userId, Guid.NewGuid());
+        var (controller, service, reviews) = CreateController(userId, Guid.NewGuid());
         service.CreateAsync(Arg.Any<Guid>(), Arg.Any<CreateWorkoutLogRequestDto>(), Arg.Any<CancellationToken>())
             .Returns<Task<Guid>>(_ => throw new ArgumentException("Distance must be non-negative."));
         var ct = TestContext.Current.CancellationToken;
@@ -127,7 +88,7 @@ public class WorkoutLogsControllerTests
         // Assert
         actual.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        dispatcher.ReceivedCalls().Should().BeEmpty();
+        reviews.ReceivedCalls().Should().BeEmpty();
     }
 
     private static CreateWorkoutLogRequestDto ValidRequest() =>
@@ -141,25 +102,25 @@ public class WorkoutLogsControllerTests
             Metrics: null,
             Splits: null);
 
-    private static (WorkoutLogsController Controller, IWorkoutLogService Service, IAdaptationEvaluationDispatcher Dispatcher) CreateController(
+    private static (WorkoutLogsController Controller, IWorkoutLogService Service, IWorkoutReviewService Reviews) CreateController(
         Guid userId,
-        Guid workoutLogId,
-        AdaptationResponseDto? envelope = null)
+        Guid workoutLogId)
     {
         var service = Substitute.For<IWorkoutLogService>();
         service.CreateAsync(Arg.Any<Guid>(), Arg.Any<CreateWorkoutLogRequestDto>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(workoutLogId));
 
-        var dispatcher = Substitute.For<IAdaptationEvaluationDispatcher>();
-        dispatcher.EvaluateAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(envelope ?? AdaptationResponseDto.Adapted(AdaptationKind.Absorb)));
+        var logs = Substitute.For<IWorkoutLogRepository>();
+        logs.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<WorkoutLog?>(null));
+        var reviews = Substitute.For<IWorkoutReviewService>();
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, userId.ToString())],
             authenticationType: "TestAuth"));
 
         var controller = new WorkoutLogsController(
-            service, dispatcher, NullLogger<WorkoutLogsController>.Instance)
+            service, logs, reviews, NullLogger<WorkoutLogsController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -168,7 +129,7 @@ public class WorkoutLogsControllerTests
             ProblemDetailsFactory = StubProblemDetailsFactory(),
         };
 
-        return (controller, service, dispatcher);
+        return (controller, service, reviews);
     }
 
     private static ProblemDetailsFactory StubProblemDetailsFactory()

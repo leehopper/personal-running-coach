@@ -131,9 +131,8 @@ describe('createWorkoutLog cache invalidation', () => {
     fetchMock.mock.calls.filter((call) => (call[0] as Request).url.includes(path)).length
 
   beforeEach(() => {
-    // URL-discriminating stub: a create can synchronously adapt the plan and
-    // append a conversation turn, so the subscribed plan + conversation
-    // queries must refetch after a successful create.
+    // A fast review can end before the first poll, so the subscribed plan and
+    // conversation queries must refetch after a successful create.
     fetchMock = vi.fn().mockImplementation((input: Request) => {
       if (input.url.includes('/api/v1/conversation/timeline')) {
         return Promise.resolve(jsonResponse({ turns: [] }))

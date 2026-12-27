@@ -30,6 +30,7 @@ import { CoachPage } from './coach.page'
 
 const idleStream = (): UseCoachStreamReturn => ({
   pendingUserMessage: null,
+  pendingTurnId: null,
   streamingText: '',
   isStreaming: false,
   safety: null,

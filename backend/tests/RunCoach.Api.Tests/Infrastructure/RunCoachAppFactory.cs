@@ -243,10 +243,9 @@ public sealed class RunCoachAppFactory : WebApplicationFactory<Program>, IAsyncL
             // Replace the production `ICoachingLlm` registration with the
             // deterministic test stub. MANDATORY, not an optimization:
             // `EvaluateAdaptationHandler` chain injects `ICoachingLlm`, the
-            // workout-log create flow dispatches that chain unconditionally, and
-            // the test host has no `Anthropic:ApiKey`, without this swap,
-            // Wolverine codegen / DI constructs the real `ClaudeCoachingLlm`
-            // against missing config. The stub must be public and registered as a
+            // review of every saved run dispatches that chain, and a developer's
+            // machine may have an API key configured, so without this swap a test
+            // could make paid calls. The stub must be public and registered as a
             // concrete implementation type (same constraints as
             // `StubPlanGenerationService` above); per-test behavior is scripted
             // via `StubCoachingLlm`'s static surface because Wolverine bakes this

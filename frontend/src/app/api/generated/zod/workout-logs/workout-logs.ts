@@ -29,13 +29,15 @@ export const PostApiV1WorkoutsLogsBody = zod.strictObject({
 
 export const PostApiV1WorkoutsLogsResponse = zod.strictObject({
   workoutLogId: zod.uuid(),
-  adaptation: zod.strictObject({
-    kind: zod.union([zod.literal(0), zod.literal(1)]),
-    adaptationKind: zod.union([zod.literal(0), zod.literal(1), zod.literal(2)]),
-    errorMessage: zod.string().nullish(),
-    retryable: zod.boolean(),
-    retryAfterSeconds: zod.int().nullish(),
-  }),
+})
+
+export const GetApiV1WorkoutsLogsWorkoutLogIdReviewParams = zod.strictObject({
+  workoutLogId: zod.uuid(),
+})
+
+export const GetApiV1WorkoutsLogsWorkoutLogIdReviewResponse = zod.strictObject({
+  workoutLogId: zod.uuid(),
+  status: zod.union([zod.literal(0), zod.literal(1), zod.literal(2)]),
 })
 
 export const PostApiV1WorkoutsLogsQueryBody = zod.strictObject({

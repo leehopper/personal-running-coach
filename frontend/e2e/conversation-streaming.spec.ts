@@ -205,13 +205,6 @@ const installStubs = async (page: Page, state: StubState): Promise<void> => {
       contentType: 'application/json',
       body: JSON.stringify({
         workoutLogId: '11111111-1111-4111-8111-111111111111',
-        adaptation: {
-          kind: 0,
-          adaptationKind: 0,
-          errorMessage: null,
-          retryable: false,
-          retryAfterSeconds: null,
-        },
       }),
     })
   })

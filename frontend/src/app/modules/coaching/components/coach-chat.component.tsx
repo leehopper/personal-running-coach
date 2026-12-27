@@ -150,6 +150,7 @@ export const CoachChat = (): ReactElement => {
   const locationState = isCoachChatLocationState(location.state) ? location.state : null
   const {
     pendingUserMessage,
+    pendingTurnId,
     streamingText,
     isStreaming,
     safety,
@@ -186,9 +187,8 @@ export const CoachChat = (): ReactElement => {
   const handleConfirm = useCallback(async (): Promise<void> => {
     if (card === null) return
     try {
-      // A 200 with `adaptation.kind === Error` still means the log committed -
-      // `unwrap` only throws on an HTTP failure, so the card dismisses and the
-      // success-gated invalidation refetches the timeline + plan.
+      // A 200 means the log is saved. The coach's reply follows once the background
+      // plan review ends.
       await confirmLog({ draft: card.draft, clientMessageId: card.clientMessageId }).unwrap()
     } catch (error) {
       // The awaited `.unwrap()` rejection is a *handled* rejection, invisible to
@@ -201,6 +201,7 @@ export const CoachChat = (): ReactElement => {
       toast.error('We could not save your log. Try again in a moment.')
       return
     }
+    toast.success('Run logged. Your coach will reply shortly.')
     dismissCard()
   }, [card, confirmLog, dismissCard])
 
@@ -210,9 +211,14 @@ export const CoachChat = (): ReactElement => {
     dismissCard()
   }, [card, dismissCard, navigate])
 
+  // The timeline can reload mid-stream, when a plan review ends. It then holds the saved
+  // message, so the live bubble would show it twice.
+  const showPendingMessage =
+    pendingUserMessage !== null && !timeline.some((turn) => turn.turnId === pendingTurnId)
+
   // TranscriptScroller auto-scrolls on `turnCount` changes only; folding the
   // streaming text length in keeps the live partial pinned to the bottom.
-  const scrollKey = timeline.length + (pendingUserMessage !== null ? 1 : 0) + streamingText.length
+  const scrollKey = timeline.length + (showPendingMessage ? 1 : 0) + streamingText.length
 
   // Date dividers are computed over the persisted timeline turns only, the
   // live pending/streaming exchange belongs to "today" and renders after
@@ -245,7 +251,7 @@ export const CoachChat = (): ReactElement => {
             ))}
           </Fragment>
         ))}
-        {pendingUserMessage !== null && <UserTurn content={pendingUserMessage} time={liveTime} />}
+        {showPendingMessage && <UserTurn content={pendingUserMessage} time={liveTime} />}
         {streamingText.length > 0 && (
           <CoachTextTurn content={streamingText} time={liveTime} streaming />
         )}

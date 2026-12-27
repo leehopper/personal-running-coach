@@ -60,6 +60,11 @@ vi.mock('~/error-boundary/report-client-error', () => ({
   reportClientError: vi.fn(),
 }))
 
+// The shell's review polling needs the API middleware, which this store leaves out.
+vi.mock('~/modules/logging/hooks/use-workout-review.hooks', () => ({
+  useWorkoutReview: () => undefined,
+}))
+
 // Route-guard-asymmetry coverage (below) renders the real `App` route table
 // end-to-end rather than a hand-built harness, so it swaps in lightweight
 // stand-ins for every routed page, isolating the guard wiring under test

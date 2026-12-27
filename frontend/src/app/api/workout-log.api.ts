@@ -5,6 +5,7 @@ import type {
   PrescribedWorkoutDto,
   QueryWorkoutLogsRequestDto,
   QueryWorkoutLogsResponseDto,
+  WorkoutReviewDto,
 } from '~/api/generated'
 
 /**
@@ -27,10 +28,10 @@ export const WORKOUT_HISTORY_PAGE_SIZE = 20
 // client-generated `idempotencyKey` rides inside the create body,
 // exactly like `regeneratePlan`.
 //
-// It also invalidates `Plan` + `Conversation`: a create
-// can synchronously adapt the plan and append an explanation turn, so the
-// home surface's plan view and the "Explain-the-change" panel both refetch
-// in the same interaction. The callback form gates invalidation on success -
+// The plan review runs in the background after a create. `useWorkoutReview`
+// polls `getWorkoutReview` and invalidates `Plan` + `Conversation` when it ends.
+// The create invalidates them too, which catches a review that ended before the
+// first poll. The callback form gates invalidation on success -
 // RTK Query applies a *static* `invalidatesTags` array on rejected-with-value
 // mutations too (an HTTP failure surfaces as a rejected-with-value base-query
 // error), so returning `[]` on error keeps a failed submit from refetching
@@ -45,6 +46,15 @@ export const workoutLogApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (_result, error) =>
         error === undefined ? ['WorkoutLog', 'Plan', 'Conversation'] : [],
+    }),
+    // How the plan review of a saved run stands. A settled result is not kept, so
+    // saving the same run again after a failure never reads the old answer.
+    getWorkoutReview: builder.query<WorkoutReviewDto, string>({
+      query: (workoutLogId) => ({
+        url: `/v1/workouts/logs/${workoutLogId}/review`,
+        method: 'GET',
+      }),
+      keepUnusedDataFor: 0,
     }),
     // History over the DB-driven keyset query endpoint (POST is a read here, so
     // no antiforgery token, `base-query.ts` only adds X-XSRF-TOKEN to
@@ -98,6 +108,7 @@ export const workoutLogApi = apiSlice.injectEndpoints({
 /** Auto-generated RTK Query hooks for the workout-log endpoints. */
 export const {
   useCreateWorkoutLogMutation,
+  useGetWorkoutReviewQuery,
   useGetWorkoutLogHistoryInfiniteQuery,
   useGetPrescribedWorkoutQuery,
 } = workoutLogApi

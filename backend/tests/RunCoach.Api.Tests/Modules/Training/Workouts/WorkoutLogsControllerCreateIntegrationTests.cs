@@ -398,7 +398,13 @@ public class WorkoutLogsControllerCreateIntegrationTests(RunCoachAppFactory fact
     {
         using var request = BuildRequest(HttpMethod.Post, CreateLogPath, antiforgeryToken);
         request.Content = JsonContent.Create(dto);
-        return await client.SendAsync(request, ct);
+        var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Created)
+        {
+            await client.WaitForReviewAsync(response, ct);
+        }
+
+        return response;
     }
 
     private static (HttpClient Client, CookieContainer Container) CreateCookieClient(RunCoachAppFactory factory)

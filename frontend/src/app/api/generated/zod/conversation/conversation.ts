@@ -472,11 +472,4 @@ export const PostApiV1ConversationLogsConfirmBody = zod.strictObject({
 
 export const PostApiV1ConversationLogsConfirmResponse = zod.strictObject({
   workoutLogId: zod.uuid(),
-  adaptation: zod.strictObject({
-    kind: zod.union([zod.literal(0), zod.literal(1)]),
-    adaptationKind: zod.union([zod.literal(0), zod.literal(1), zod.literal(2)]),
-    errorMessage: zod.string().nullish(),
-    retryable: zod.boolean(),
-    retryAfterSeconds: zod.int().nullish(),
-  }),
 })

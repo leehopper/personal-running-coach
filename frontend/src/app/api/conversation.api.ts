@@ -30,8 +30,8 @@ export const conversationApi = apiSlice.injectEndpoints({
       ConfirmConversationalLogRequestDto
     >({
       query: (body) => ({ url: '/v1/conversation/logs/confirm', method: 'POST', body }),
-      // A confirm commits one workout log, can adapt the plan, and appends an
-      // ack turn, the same triad as `createWorkoutLog`. The callback form
+      // A confirm commits one workout log. Its plan review and the coach's reply
+      // follow in the background, as they do for `createWorkoutLog`. The callback form
       // returns the tags only on success: RTK applies a static array even on a
       // rejected-with-value (HTTP 4xx) mutation, so `[]` on error is the only
       // guard against a failed confirm replaying stale data.

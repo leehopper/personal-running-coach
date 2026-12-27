@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.IdentityModel.JsonWebTokens;
 using RunCoach.Api.Infrastructure;
-using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Training.Adaptation;
 
 namespace RunCoach.Api.Modules.Training.Workouts;
@@ -19,7 +18,8 @@ namespace RunCoach.Api.Modules.Training.Workouts;
 [Authorize(Policy = AuthPolicies.CookieOrBearer)]
 public sealed partial class WorkoutLogsController(
     IWorkoutLogService service,
-    IAdaptationEvaluationDispatcher adaptationDispatcher,
+    IWorkoutLogRepository workoutLogs,
+    IWorkoutReviewService reviews,
     ILogger<WorkoutLogsController> logger) : ControllerBase
 {
     private const string MissingUserType = "https://runcoach.app/problems/missing-user-claim";
@@ -28,44 +28,18 @@ public sealed partial class WorkoutLogsController(
     private const string InvalidCursorType = "https://runcoach.app/problems/invalid-cursor";
 
     /// <summary>
-    /// POST /api/v1/workouts/logs, persist a workout log with a
-    /// server-authoritative prescription snapshot and EF-native
-    /// idempotency on the request's idempotency key. A replayed key
-    /// returns the original log id without creating a duplicate. After the EF
-    /// create commits, the controller synchronously dispatches
-    /// <see cref="EvaluateAdaptationCommand"/> and surfaces
-    /// the resulting <see cref="AdaptationResponseDto"/> envelope on the 201 body.
+    /// POST /api/v1/workouts/logs, save a workout with the prescription the server
+    /// resolves for its date, then queue its plan review. The response does not wait for
+    /// the review. A repeated idempotency key returns the original log id.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Two-transaction boundary, by design: the relational log insert commits in
-    /// the service's EF transaction FIRST, then the Wolverine handler stages its
-    /// Marten side-effects (events, signal state, idempotency marker) in a second,
-    /// separate transaction. A crash between the two leaves a committed log with
-    /// no adaptation, the designed recovery path is the client retrying the
-    /// create: the replayed idempotency key returns the existing log id, the
-    /// dispatch below runs unconditionally, and the handler's missing
-    /// WorkoutLogId-keyed marker lets the evaluation run as if for the first
-    /// time. When the adaptation DID commit, that same marker turns the
-    /// re-dispatch into a no-op that replays the prior envelope.
-    /// </para>
-    /// <para>
-    /// An adaptation failure never fails the create. The handler maps terminal
-    /// coaching-LLM failures to a <c>Kind=Error</c> envelope itself; the two known
-    /// concurrency surfaces of a lost race that escape the dispatch, a
-    /// stream-version conflict that exhausts the handler's bounded retries
-    /// (event-appending paths) and a duplicate idempotency-marker insert
-    /// (<c>DocumentAlreadyExistsException</c>, the marker-only absorb/off-plan/Red
-    /// paths), are caught here and mapped to a generic retryable <c>Kind=Error</c>
-    /// envelope, still 201; the client's "try again" then replays the winner's
-    /// committed adaptation via the idempotency marker. Anything else is a genuine
-    /// server fault and propagates as a 5xx.
-    /// </para>
+    /// The save commits before the review is queued. If the process stops between the two,
+    /// the client never sees a response and retries with the same key. The retry finds the
+    /// saved log and queues the review again.
     /// </remarks>
     /// <param name="request">The create-workout-log request body.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>201 Created with the new (or replayed) log id plus the adaptation
-    /// envelope; 400 on an invalid request.</returns>
+    /// <returns>201 Created with the log id; 400 on an invalid request.</returns>
     [HttpPost]
     [RequireAntiforgeryToken]
     [ProducesResponseType(typeof(CreateWorkoutLogResponseDto), StatusCodes.Status201Created)]
@@ -107,7 +81,7 @@ public sealed partial class WorkoutLogsController(
             // Domain-invariant violations from value-object construction (negative
             // distance/duration, invalid split) surface as a 400 ProblemDetails
             // rather than an unhandled 500. Scoped to the create only, once the
-            // log has committed, nothing on the adaptation path may 400 it.
+            // log has committed, nothing after it may 400 the request.
             LogCreateRejectedInvalid(logger, userId, request.IdempotencyKey, ex);
             return Problem(
                 type: InvalidLogType,
@@ -116,17 +90,40 @@ public sealed partial class WorkoutLogsController(
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        // Dispatch unconditionally, also on a replay that returned an
-        // EXISTING log id. The handler's WorkoutLogId-keyed idempotency marker
-        // makes a re-dispatch for an already-evaluated log a designed no-op,
-        // and a marker miss (crash before the Marten commit) lets the replayed
-        // create recover the missing evaluation. The shared dispatcher owns the
-        // lost-race-to-Kind=Error mapping (reuses the identical seam).
-        var adaptation = await adaptationDispatcher.EvaluateAsync(workoutLogId, userId, ct);
+        // Also on a replay, so a log saved without a queued review still gets one.
+        await reviews.EnqueueAsync(workoutLogId, userId, reply: null);
 
         return Created(
             $"/api/v1/workouts/logs/{workoutLogId}",
-            new CreateWorkoutLogResponseDto(workoutLogId, adaptation));
+            new CreateWorkoutLogResponseDto(workoutLogId));
+    }
+
+    /// <summary>
+    /// GET /api/v1/workouts/logs/{workoutLogId}/review, how the plan review of a saved
+    /// workout stands. Clients poll it after a save and reload the plan and conversation
+    /// once it is no longer pending.
+    /// </summary>
+    /// <param name="workoutLogId">The saved log.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>200 with the status; 404 when the runner has no such log; 401 when unauthenticated.</returns>
+    [HttpGet("{workoutLogId:guid}/review")]
+    [ProducesResponseType(typeof(WorkoutReviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetReview(Guid workoutLogId, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            LogGetReviewRejectedMissingUser(logger);
+            return MissingUserClaim();
+        }
+
+        if (await workoutLogs.GetByIdAsync(userId, workoutLogId, ct) is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(await reviews.GetAsync(workoutLogId, userId, ct));
     }
 
     /// <summary>
@@ -248,6 +245,11 @@ public sealed partial class WorkoutLogsController(
         Level = LogLevel.Warning,
         Message = "Prescribed-workout lookup rejected: authenticated user id claim was missing or malformed.")]
     private static partial void LogGetPrescribedRejectedMissingUser(ILogger logger);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Workout review lookup rejected: authenticated user id claim was missing or malformed.")]
+    private static partial void LogGetReviewRejectedMissingUser(ILogger logger);
 
     private bool TryGetUserId(out Guid userId)
     {

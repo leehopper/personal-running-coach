@@ -16,7 +16,11 @@ Marten appends the events to a new plan stream in PostgreSQL. Its inline project
 
 ## After a workout
 
-EF Core saves the log before Wolverine dispatches the adaptation handler. A retry with the same idempotency key can resume that review without inserting another workout. An off-plan log has no prescription to compare. It leaves the plan alone and skips the safety check.
+EF Core saves the log, then the API queues a plan review and answers at once. Wolverine keeps the queue in Postgres, so a waiting review survives a restart. One runner's reviews run in order because each reads the score left by the last. The result is stored per log, and the web app polls `GET /api/v1/workouts/logs/{id}/review` until it settles, then reloads the plan and conversation. A run confirmed in chat takes the same path, and the coach's reply is posted when the review ends.
+
+An unexpected fault is tried three times and then recorded as failed. A model failure, or an evaluation that runs for ten minutes, is recorded as failed straight away. Neither changes the saved log. Without an API key, a review that needs the model fails this way before any request is sent. A retry with the same idempotency key can start a failed review again without inserting another workout.
+
+If the runner replaces the plan while a review waits, the review leaves the old plan alone and copies any safety message to the current one, because the conversation shows only the current plan's messages. An off-plan log has no prescription to compare. It leaves the plan alone and skips the safety check.
 
 For a planned workout the gate checks sanitized notes and text metrics. Red triggers a scripted response and stops the review before a model call. Amber adds a referral before escalation, so the runner still sees it when a proposed change fails. Chat also checks safety before classifying a message.
 
@@ -24,7 +28,7 @@ Outside the green tier the validator rejects a proposal that declares an increas
 
 An on-target run halves the rolling score. A missed key session can trigger a swap with a later day. A swap must avoid back-to-back hard sessions. If the score reaches three or a safe swap is impossible, the handler can ask Claude for a revised week.
 
-The handler rejects a mismatch in the requested action, safety tier or weekly distance. It includes untouched workouts in the distance check. It computes the difference in code and appends the accepted change to the plan stream. The log can therefore succeed even when the review fails.
+The handler rejects a mismatch in the requested action, safety tier or weekly distance. It includes untouched workouts in the distance check. It computes the difference in code and appends the accepted change to the plan stream.
 
 The safety gate uses keywords. A negated symptom can still trigger a rule. Unusual wording can evade one. These checks provide limited coverage.
 

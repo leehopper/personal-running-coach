@@ -75,7 +75,6 @@ describe('conversationApi.confirmConversationalLog mutation factory', () => {
     fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         workoutLogId: 'log-7',
-        adaptation: { kind: 0, adaptationKind: 0, retryable: false },
       }),
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -96,7 +95,6 @@ describe('conversationApi.confirmConversationalLog mutation factory', () => {
 
     expect('data' in result && result.data).toEqual({
       workoutLogId: 'log-7',
-      adaptation: { kind: 0, adaptationKind: 0, retryable: false },
     })
     const request = fetchMock.mock.calls[0][0] as Request
     expect(request.method).toBe('POST')
@@ -137,7 +135,6 @@ describe('confirmConversationalLog cache invalidation', () => {
     fetchMock = stubRoutes(
       jsonResponse({
         workoutLogId: 'log-7',
-        adaptation: { kind: 0, adaptationKind: 0, retryable: false },
       }),
     )
     vi.stubGlobal('fetch', fetchMock)

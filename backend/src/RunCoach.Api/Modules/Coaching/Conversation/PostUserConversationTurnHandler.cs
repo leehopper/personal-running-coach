@@ -2,6 +2,7 @@ using Marten;
 using Microsoft.Extensions.Logging;
 using RunCoach.Api.Infrastructure;
 using RunCoach.Api.Infrastructure.Idempotency;
+using Wolverine.Runtime.Handlers;
 
 namespace RunCoach.Api.Modules.Coaching.Conversation;
 
@@ -29,6 +30,10 @@ public sealed partial class PostUserConversationTurnHandler
     private PostUserConversationTurnHandler()
     {
     }
+
+    /// <summary>Wolverine hook that retries an append that lost to another one.</summary>
+    /// <param name="chain">The handler chain for this command.</param>
+    public static void Configure(HandlerChain chain) => ConversationStreamConflicts.Retry(chain);
 
     /// <summary>Persists the user turn (durable-first), idempotent on the client message id.</summary>
     /// <param name="cmd">The post-user-turn command.</param>
