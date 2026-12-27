@@ -15,6 +15,13 @@ updates:
       - dependency-name: "WolverineFx*"
       # Move StyleCop by hand: rule changes can break the build.
       - dependency-name: StyleCop.Analyzers
+      # These follow the .NET version, so they move with a .NET upgrade.
+      - dependency-name: "Microsoft.AspNetCore*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /frontend
