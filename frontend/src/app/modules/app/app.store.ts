@@ -2,10 +2,12 @@ import { configureStore } from '@reduxjs/toolkit'
 import { setupListeners } from '@reduxjs/toolkit/query'
 import { apiSlice } from '~/api/api-slice'
 import { authSlice } from '~/modules/auth/store/auth.slice'
+import { workoutReviewSlice } from '~/modules/logging/store/workout-review.slice'
 
 export const store = configureStore({
   reducer: {
     [authSlice.name]: authSlice.reducer,
+    [workoutReviewSlice.name]: workoutReviewSlice.reducer,
     [apiSlice.reducerPath]: apiSlice.reducer,
   },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(apiSlice.middleware),

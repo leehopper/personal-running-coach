@@ -2,9 +2,8 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 
 /// <summary>
 /// Wolverine command that evaluates a just-committed <c>WorkoutLog</c> for plan
-/// adaptation. Invoked synchronously
-/// by the log-create flow via <c>bus.InvokeForTenantAsync</c> AFTER the EF create
-/// has committed, the relational write is never inside the handler. Handled by
+/// adaptation. <see cref="ReviewWorkoutHandler"/> invokes it inline in the
+/// background, after the EF create has committed. Handled by
 /// <see cref="EvaluateAdaptationHandler"/>.
 /// </summary>
 /// <param name="WorkoutLogId">

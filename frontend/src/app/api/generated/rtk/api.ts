@@ -131,6 +131,14 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.createWorkoutLogRequestDto,
       }),
     }),
+    getApiV1WorkoutsLogsByWorkoutLogIdReview: build.query<
+      GetApiV1WorkoutsLogsByWorkoutLogIdReviewApiResponse,
+      GetApiV1WorkoutsLogsByWorkoutLogIdReviewApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/api/v1/workouts/logs/${queryArg.workoutLogId}/review`,
+      }),
+    }),
     postApiV1WorkoutsLogsQuery: build.mutation<
       PostApiV1WorkoutsLogsQueryApiResponse,
       PostApiV1WorkoutsLogsQueryApiArg
@@ -208,6 +216,11 @@ export type PutApiV1SettingsUnitsApiArg = {
 export type PostApiV1WorkoutsLogsApiResponse = /** status 201 Created */ CreateWorkoutLogResponseDto
 export type PostApiV1WorkoutsLogsApiArg = {
   createWorkoutLogRequestDto: CreateWorkoutLogRequestDto
+}
+export type GetApiV1WorkoutsLogsByWorkoutLogIdReviewApiResponse =
+  /** status 200 OK */ WorkoutReviewDto
+export type GetApiV1WorkoutsLogsByWorkoutLogIdReviewApiArg = {
+  workoutLogId: string
 }
 export type PostApiV1WorkoutsLogsQueryApiResponse = /** status 200 OK */ QueryWorkoutLogsResponseDto
 export type PostApiV1WorkoutsLogsQueryApiArg = {
@@ -365,17 +378,8 @@ export type ConversationMessageRequestDto = {
   message: string
   clientMessageId: string
 }
-export type AdaptationResponseKind = 0 | 1
-export type AdaptationResponseDto = {
-  kind: AdaptationResponseKind
-  adaptationKind: AdaptationKind
-  errorMessage?: string | null
-  retryable: boolean
-  retryAfterSeconds?: number | null
-}
 export type ConfirmConversationalLogResponseDto = {
   workoutLogId: string
-  adaptation: AdaptationResponseDto
 }
 export type RunnerDistanceUnit = 0 | 1 | 2
 export type StructuredLogDraft = {
@@ -631,7 +635,6 @@ export type UnitPreferenceDto = {
 }
 export type CreateWorkoutLogResponseDto = {
   workoutLogId: string
-  adaptation: AdaptationResponseDto
 }
 export type WorkoutLogSplitDto = {
   index: number
@@ -651,6 +654,12 @@ export type CreateWorkoutLogRequestDto = {
     [key: string]: any
   } | null
   splits?: WorkoutLogSplitDto[] | null
+}
+export type WorkoutReviewStatus = 0 | 1 | 2
+export type WorkoutReviewDto = {
+  workoutLogId: string
+  status: WorkoutReviewStatus
+  adaptationKind: AdaptationKind
 }
 export type WorkoutLogDto = {
   workoutLogId: string
@@ -699,6 +708,7 @@ export const {
   useGetApiV1SettingsUnitsQuery,
   usePutApiV1SettingsUnitsMutation,
   usePostApiV1WorkoutsLogsMutation,
+  useGetApiV1WorkoutsLogsByWorkoutLogIdReviewQuery,
   usePostApiV1WorkoutsLogsQueryMutation,
   useGetApiV1WorkoutsLogsPrescribedQuery,
 } = injectedRtkApi

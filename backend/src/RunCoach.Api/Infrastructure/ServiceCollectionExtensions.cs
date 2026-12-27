@@ -84,10 +84,9 @@ public static class ServiceCollectionExtensions
         // Scoped, shares the request DbContext; a plain EF read/upsert, no projection.
         services.AddScoped<IUserSettingsService, UserSettingsService>();
 
-        // Shared post-create adaptation seam, dispatches
-        // EvaluateAdaptationCommand under the user tenant and maps the two lost-race surfaces
-        // to a retryable Kind=Error envelope. Reused verbatim by the form-logged create path and
-        // conversational-logging confirm path (scoped, consumes IMessageBus).
+        // Plan review of a saved workout. The form and chat queue it, and the background
+        // handler runs the evaluation under the user tenant (scoped, consume IMessageBus).
+        services.AddScoped<IWorkoutReviewService, WorkoutReviewService>();
         services.AddScoped<IAdaptationEvaluationDispatcher, AdaptationEvaluationDispatcher>();
 
         // Coaching module, prompt store is singleton (caches templates for app lifetime).
@@ -122,11 +121,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IConversationContextLoader, ConversationContextLoader>();
         services.AddScoped<IConversationStreamService, ConversationStreamService>();
 
-        // Conversational-logging confirm-then-commit orchestrator -
-        // maps the confirmed draft onto the unchanged create path, runs the identical adaptation
-        // seam, and persists the coach ack turn afterward. Scoped (consumes the scoped create
-        // service + adaptation dispatcher + IMessageBus).
+        // Runs confirmed in chat: save and queue the review, then reply when it ends.
         services.AddScoped<IConfirmConversationalLogService, ConfirmConversationalLogService>();
+        services.AddScoped<IConfirmedLogAcknowledger, ConfirmedLogAcknowledger>();
 
         // Prompt-injection sanitizer.
         // Stateless layered sanitizer, singleton-safe; the pattern catalog

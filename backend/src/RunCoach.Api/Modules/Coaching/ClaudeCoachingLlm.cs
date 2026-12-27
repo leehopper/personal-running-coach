@@ -27,7 +27,9 @@ namespace RunCoach.Api.Modules.Coaching;
 /// which reads model ID and max tokens from the IOptions pattern
 /// (overridable via appsettings or user-secrets).
 ///
-/// The API key is never logged.
+/// The API key is never logged. Without one the adapter still constructs, so pages that only
+/// share a controller with it keep working, and every call fails with a
+/// <see cref="PermanentCoachingLlmException"/> before any request is sent.
 /// </summary>
 public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
 {
@@ -45,6 +47,9 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
 
     private const string UnavailableMessage =
         "The coaching service is temporarily unavailable. Please try again shortly.";
+
+    private const string NotConfiguredMessage =
+        "The coach isn't set up yet, so it can't answer.";
 
     private const string RejectedMessage =
         "The coaching request could not be completed.";
@@ -122,6 +127,7 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(systemPrompt);
         ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
 
+        ThrowIfNoApiKey();
         LogSendingRequest(_logger, _settings.ModelId, _settings.MaxTokens);
 
         var createParams = new MessageCreateParams
@@ -189,6 +195,8 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(systemPrompt);
         ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
+
+        ThrowIfNoApiKey();
 
         // A per-call model override (the Haiku intent classifier) targets a second
         // binding; null falls back to the configured default. Log the effective
@@ -648,14 +656,6 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
     /// </summary>
     private static void ValidateSettings(CoachingLlmSettings settings)
     {
-        if (string.IsNullOrWhiteSpace(settings.ApiKey))
-        {
-            throw new InvalidOperationException(
-                "Anthropic API key is not configured. " +
-                "Set the 'Anthropic:ApiKey' value via user-secrets: " +
-                "dotnet user-secrets set \"Anthropic:ApiKey\" \"<your-key>\"");
-        }
-
         if (string.IsNullOrWhiteSpace(settings.ModelId))
         {
             throw new InvalidOperationException(
@@ -680,6 +680,18 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scrubbed {Occurrences} trademarked pace-index term occurrence(s) from LLM output ({OutputKind})")]
     private static partial void LogScrubbedTrademarkedTerm(ILogger logger, int occurrences, string outputKind);
 
+    private void ThrowIfNoApiKey()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.ApiKey))
+        {
+            throw new PermanentCoachingLlmException(
+                NotConfiguredMessage,
+                new InvalidOperationException(
+                    "Anthropic API key is not configured. Set 'Anthropic:ApiKey' via user-secrets: " +
+                    "dotnet user-secrets set \"Anthropic:ApiKey\" \"<your-key>\""));
+        }
+    }
+
     /// <summary>
     /// The streaming iterator behind <see cref="StreamAsync"/> (split out so argument validation
     /// runs eagerly at the call site rather than on first enumeration, sonar S4456).
@@ -689,6 +701,9 @@ public sealed partial class ClaudeCoachingLlm : ICoachingLlm, IDisposable
         string userMessage,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        // Here rather than in StreamAsync, because callers handle model failures while reading.
+        ThrowIfNoApiKey();
+
         // Run inside a RetryAfterCapture scope so a pre-stream 429's raw Retry-After header
         // (seen by RetryAfterCaptureHandler on the owned pipeline) is attached to the translated
         // Transient exception, exactly as the non-streaming path does. NOTE: an AsyncLocal value

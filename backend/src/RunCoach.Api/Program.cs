@@ -14,8 +14,10 @@ using OpenTelemetry.Trace;
 using RunCoach.Api.Infrastructure;
 using RunCoach.Api.Modules.Coaching.Prompts;
 using RunCoach.Api.Modules.Identity.Entities;
+using RunCoach.Api.Modules.Training.Adaptation;
 using RunCoach.Api.Swashbuckle;
 using Wolverine;
+using Wolverine.Configuration;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.ErrorHandling;
 
@@ -102,6 +104,13 @@ builder.Host.UseWolverine(opts =>
     opts.OnException<Marten.Exceptions.ExistingStreamIdCollisionException>().MoveToErrorQueue();
     opts.OnException<Marten.Exceptions.ConcurrentUpdateException>().MoveToErrorQueue();
     opts.OnException<JasperFx.DocumentAlreadyExistsException>().MoveToErrorQueue();
+
+    // Plan reviews run in the background after a run is saved. The durable inbox keeps a
+    // queued review across a restart. Partitioning runs one runner's reviews in order,
+    // because each reads the score the last one stored, while other runners' continue.
+    opts.LocalQueueFor<ReviewWorkout>()
+        .UseDurableInbox()
+        .PartitionProcessingByGroupId(PartitionSlots.Five);
 
     // Must match Marten's `AddAsyncDaemon(DaemonMode.Solo)`, `HotCold` takes
     // advisory locks that collide with `ApplyAllDatabaseChangesOnStartup`.

@@ -1,17 +1,10 @@
 namespace RunCoach.Api.Modules.Coaching.Adaptation;
 
 /// <summary>
-/// Flat response envelope for the synchronous adaptation flow. The log-create itself
-/// always commits, so a terminal coaching-LLM failure is surfaced as a <c>Kind=Error</c> envelope
-/// over HTTP 200, never a 5xx, carrying flat <see cref="ErrorMessage"/> / <see cref="Retryable"/>
-/// / <see cref="RetryAfterSeconds"/> fields the frontend reads without any SDK dependency.
+/// Result of evaluating a saved workout against the plan. The log is already committed, so a
+/// terminal coaching-LLM failure is a <c>Kind=Error</c> result rather than an exception. Not sent
+/// to clients: the background review stores its outcome as a review status.
 /// </summary>
-/// <remarks>
-/// The success-path payload is deliberately lean: <see cref="Kind"/> plus the resolved
-/// <see cref="AdaptationKind"/>. Panel data (the adaptation turn, the before/after diff) flows
-/// through the plan + conversation read models, which the frontend refetches by invalidating its
-/// query tags after every successful log create, no create-response coupling.
-/// </remarks>
 public sealed record AdaptationResponseDto
 {
     /// <summary>Gets the discriminator: <see cref="AdaptationResponseKind.Adapted"/> or <see cref="AdaptationResponseKind.Error"/>.</summary>

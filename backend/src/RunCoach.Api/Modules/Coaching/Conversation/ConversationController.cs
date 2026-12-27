@@ -247,16 +247,13 @@ public sealed partial class ConversationController(
     }
 
     /// <summary>
-    /// POST /api/v1/conversation/logs/confirm, the confirm-then-commit endpoint. Commits the runner's explicitly-confirmed workout draft through the unchanged
-    /// create path + the identical post-create adaptation seam, then persists a single
-    /// coach acknowledgment turn on the user's conversation stream. A plain JSON mutation (not SSE):
-    /// the ack and any proactive adaptation/safety turns surface via the timeline + plan read
-    /// models, which the frontend refetches by invalidating its query tags. A mutation ⇒
-    /// antiforgery-protected. An adaptation failure never fails the save, it rides the envelope.
+    /// POST /api/v1/conversation/logs/confirm, save the workout draft the runner confirmed and
+    /// queue its plan review. The coach's reply and any plan or safety messages appear in the
+    /// timeline when the review ends. A mutation, so it needs an antiforgery token.
     /// </summary>
     /// <param name="request">The confirmed draft + the card's client message id.</param>
     /// <param name="ct">Request cancellation token.</param>
-    /// <returns>200 with the committed log id + adaptation envelope; 400 on an invalid draft or empty client id; 401 when the user claim is missing.</returns>
+    /// <returns>200 with the saved log id; 400 on an invalid draft or empty client id; 401 when the user claim is missing.</returns>
     [HttpPost("logs/confirm")]
     [RequireAntiforgeryToken]
     [ProducesResponseType(typeof(ConfirmConversationalLogResponseDto), StatusCodes.Status200OK)]

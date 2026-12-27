@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ShellLayout } from './shell-layout.component'
+
+const { useWorkoutReviewMock } = vi.hoisted(() => ({ useWorkoutReviewMock: vi.fn() }))
+vi.mock('~/modules/logging/hooks/use-workout-review.hooks', () => ({
+  useWorkoutReview: useWorkoutReviewMock,
+}))
 
 const renderShellAt = (path: string) =>
   render(
@@ -30,5 +35,11 @@ describe('ShellLayout', () => {
     renderShellAt('/settings')
     expect(screen.getByTestId('tab-bar')).toBeInTheDocument()
     expect(screen.getByTestId('page-content')).toHaveTextContent('Settings')
+  })
+
+  it('follows plan reviews from every shell route', () => {
+    useWorkoutReviewMock.mockClear()
+    renderShellAt('/settings')
+    expect(useWorkoutReviewMock).toHaveBeenCalled()
   })
 })

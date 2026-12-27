@@ -131,7 +131,7 @@ public sealed class StubCoachingLlm : ICoachingLlm
 
         // Honor the cancellation token so the free-text ack path can model a client abort: the
         // production adapter surfaces OperationCanceledException on a canceled call, and
-        // ConfirmConversationalLogService treats that as the one ack failure that must propagate
+        // ConfirmedLogAcknowledger treats that as the one ack failure that must propagate
         // rather than fall back to a scripted ack, a test passing a canceled token exercises it.
         ct.ThrowIfCancellationRequested();
 

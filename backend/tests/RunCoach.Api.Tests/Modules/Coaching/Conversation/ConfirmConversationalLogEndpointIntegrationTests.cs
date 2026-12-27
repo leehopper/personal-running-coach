@@ -72,8 +72,9 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Adapted);
-        body.Adaptation.AdaptationKind.Should().Be(AdaptationKind.Absorb, because: "an off-plan run is absorbed");
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
+            WorkoutReviewStatus.Reviewed);
+        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Absorb, because: "an off-plan run is absorbed");
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "absorb runs no structured LLM call");
         StubCoachingLlm.GenerateCallCount.Should().Be(1, because: "the ack is the only LLM call on the absorb path");
 
@@ -112,6 +113,7 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         var view = await LoadConversationViewAsync(userId);
         view!.Turns.Count(t => t.Participant == ConversationParticipant.Coach).Should().Be(
             1, because: "the ack coach turn is idempotent on the server-derived turn id");
+        StubCoachingLlm.GenerateCallCount.Should().Be(1, because: "a finished review is not run again");
     }
 
     [Fact]
@@ -137,8 +139,9 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         // Assert. The restructure committed a proactive turn to the plan stream, and exactly one
         // ack persisted on the user stream AFTER it.
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Adapted);
-        body.Adaptation.AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
+            WorkoutReviewStatus.Reviewed);
+        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "the L2 restructure makes exactly one structured call");
 
         (await FetchPlanEventsAsync(userId, planId, ct)).OfType<PlanAdaptedFromLog>().Should().ContainSingle(
@@ -166,8 +169,9 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Adapted);
-        body.Adaptation.AdaptationKind.Should().Be(AdaptationKind.Nudge);
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
+            WorkoutReviewStatus.Reviewed);
+        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Nudge);
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "a deterministic L1 nudge runs no structured LLM call");
         StubCoachingLlm.GenerateCallCount.Should().Be(1, because: "the ack is the only LLM call on the nudge path");
 
@@ -212,10 +216,10 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
     }
 
     [Fact]
-    public async Task Confirm_AdaptationFailsTerminally_StillSavesTheLog_ReturnsRetryableError_AndScriptsTheAck()
+    public async Task Confirm_AdaptationFailsTerminally_StillSavesTheLog_ReportsAFailedReview_AndScriptsTheAck()
     {
         // Arrange. The same L2-crossing log, but the restructure LLM call fails terminally. The
-        // save must survive; the response surfaces a retryable coach-review failure; the ack is the
+        // save must survive; the review reads failed; the ack is the
         // scripted "saved; retrying" copy with NO second LLM call.
         var ct = TestContext.Current.CancellationToken;
         var (client, userId, token) = await RegisterLoginAndPrimeAsync();
@@ -231,10 +235,9 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
             client, token, UnderPerformingTempoDraft(), clientMessageId, ct);
         var body = await response.Content.ReadFromJsonAsync<ConfirmConversationalLogResponseDto>(cancellationToken: ct);
 
-        // Assert. The log saved; the envelope reports a retryable error; the ack is scripted.
+        // Assert. The log saved; the review reads failed; the ack is scripted.
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Error);
-        body.Adaptation.Retryable.Should().BeTrue();
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
         (await CountWorkoutLogsAsync(userId)).Should().Be(1, because: "an adaptation failure never fails the save");
         StubCoachingLlm.GenerateCallCount.Should().Be(0, because: "the review failed — the ack must not call the LLM again");
 
@@ -417,7 +420,13 @@ public sealed class ConfirmConversationalLogEndpointIntegrationTests : DbBackedI
         var request = new HttpRequestMessage(HttpMethod.Post, ConfirmPath);
         request.Headers.Add(AuthCookieNames.AntiforgeryHeader, antiforgeryToken);
         request.Content = JsonContent.Create(new ConfirmConversationalLogRequestDto(draft, clientMessageId));
-        return await client.SendAsync(request, ct);
+        var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.OK)
+        {
+            await client.WaitForReviewAsync(response, ct);
+        }
+
+        return response;
     }
 
     private static (HttpClient Client, System.Net.CookieContainer Container) CreateCookieClient(RunCoachAppFactory factory)

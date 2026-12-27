@@ -115,7 +115,7 @@ public sealed partial class EvaluateAdaptationHandler
     /// <see cref="EventStreamUnexpectedMaxEventIdException"/> (two adaptation
     /// evaluations racing appends on the same plan stream under Rich append mode)
     /// retries inline a bounded number of times; on exhaustion the conflict
-    /// propagates to the synchronous caller rather than dead-lettering (inline
+    /// propagates to the inline caller rather than dead-lettering (inline
     /// <c>InvokeForTenantAsync</c> dispatch never reaches the durable error queue -
     /// verified). Chain rules are evaluated before the globally registered
     /// rules, so the global first-write-wins dead-letter routing keeps
@@ -358,7 +358,7 @@ public sealed partial class EvaluateAdaptationHandler
         // RetryTimes then MoveToErrorQueue: the terminal dead-letter step is inert
         // while this command is dispatched inline (InvokeForTenantAsync applies
         // Retry rules but never dead-letters, verified), so an exhausted
-        // retry propagates to the controller instead. The MoveToErrorQueue terminal
+        // retry propagates to the caller instead. The MoveToErrorQueue terminal
         // is retained only for the day this command moves onto a durable pipeline.
         policies.OnException<EventStreamUnexpectedMaxEventIdException>()
             .RetryTimes(MaxConcurrencyRetries)

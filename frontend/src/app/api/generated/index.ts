@@ -10,7 +10,7 @@ export type RegisterRequest = z.infer<typeof registerRequestSchema>
 export const createWorkoutLogRequestSchema = PostApiV1WorkoutsLogsBody
 export type CreateWorkoutLogRequest = z.infer<typeof createWorkoutLogRequestSchema>
 
-export type { CreateWorkoutLogResponseDto } from './rtk/api'
+export type { CreateWorkoutLogResponseDto, WorkoutReviewDto } from './rtk/api'
 
 export type {
   QueryWorkoutLogsRequestDto,
@@ -39,8 +39,6 @@ export type {
   RunnerDistanceUnit,
   ConfirmConversationalLogRequestDto,
   ConfirmConversationalLogResponseDto,
-  AdaptationResponseDto,
-  AdaptationResponseKind,
   ConversationMessageRequestDto,
 } from './rtk/api'
 
@@ -82,6 +80,25 @@ type _CompletionStatusConstMembers = (typeof CompletionStatus)[keyof typeof Comp
 type _CompletionStatusUnionMinusConst = Exclude<CompletionStatus, _CompletionStatusConstMembers>
 type _CompletionStatusExhaustive = _CompletionStatusUnionMinusConst extends never ? true : never
 export const _completionStatusExhaustivenessGuard: _CompletionStatusExhaustive = true
+
+export type WorkoutReviewStatus = import('./rtk/api').WorkoutReviewStatus
+
+export const WorkoutReviewStatus = {
+  Pending: 0,
+  Reviewed: 1,
+  Failed: 2,
+} as const satisfies Record<string, WorkoutReviewStatus>
+
+type _WorkoutReviewStatusConstMembers =
+  (typeof WorkoutReviewStatus)[keyof typeof WorkoutReviewStatus]
+type _WorkoutReviewStatusUnionMinusConst = Exclude<
+  WorkoutReviewStatus,
+  _WorkoutReviewStatusConstMembers
+>
+type _WorkoutReviewStatusExhaustive = _WorkoutReviewStatusUnionMinusConst extends never
+  ? true
+  : never
+export const _workoutReviewStatusExhaustivenessGuard: _WorkoutReviewStatusExhaustive = true
 
 export type PreferredUnits = import('./rtk/api').PreferredUnits
 

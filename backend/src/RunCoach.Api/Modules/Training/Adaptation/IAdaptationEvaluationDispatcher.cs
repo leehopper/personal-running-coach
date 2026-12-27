@@ -3,8 +3,8 @@ using RunCoach.Api.Modules.Coaching.Adaptation;
 namespace RunCoach.Api.Modules.Training.Adaptation;
 
 /// <summary>
-/// Evaluates a newly logged workout for plan changes. Both the form and chat
-/// use this service to return a retryable response on a concurrency conflict.
+/// Evaluates a saved workout for plan changes and returns a retryable response on
+/// a concurrency conflict. The background review calls it.
 /// </summary>
 public interface IAdaptationEvaluationDispatcher
 {

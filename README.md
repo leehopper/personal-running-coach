@@ -46,7 +46,7 @@ dotnet run --project backend/src/RunCoach.Api --launch-profile https
 
 In a second terminal, run `cd frontend && npm run dev`. Open <https://localhost:5173> and accept the local certificate if prompted. Check API liveness at <https://localhost:5001/health>.
 
-**Model access.** Registration, login and the health check work without a model key. For the rest, set `Anthropic__ApiKey` in the API terminal before startup. Building a plan, chatting with the coach and reviewing a logged run can send coaching context to Anthropic and incur charges.
+**Model access.** Registration, login, saving and viewing runs, and loading the coach timeline work without a model key. A review that needs the model reports that it failed, and the run stays saved. For the rest, set `Anthropic__ApiKey` in the API terminal before startup. Building a plan, chatting with the coach and reviewing a logged run can send coaching context to Anthropic and incur charges.
 
 **Browser sessions.** The app signs in with an HttpOnly cookie. It gets an antiforgery token from `GET /api/v1/auth/xsrf` and sends it as `X-XSRF-TOKEN` on writes. Login issues a cookie. The browser stores no JWT. The API also registers an optional bearer scheme.
 

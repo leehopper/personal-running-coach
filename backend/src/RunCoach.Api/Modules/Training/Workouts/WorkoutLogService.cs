@@ -14,10 +14,8 @@ namespace RunCoach.Api.Modules.Training.Workouts;
 /// the tenant-scoped Marten <see cref="PlanProjectionDto"/>, maps the run's date to a
 /// plan slot via <see cref="PlanCalendar"/>, snapshots the matched workout
 /// server-side, and persists through the idempotent repository write.
-/// Pure persistence: no LLM call sits on this path, the synchronous
-/// adaptation dispatch happens in <see cref="WorkoutLogsController.CreateLog"/>
-/// AFTER <see cref="CreateAsync"/> has committed, so the relational write is
-/// never inside the Wolverine handler's Marten transaction.
+/// Pure persistence: no LLM call sits on this path. Callers queue the plan
+/// review after <see cref="CreateAsync"/> has committed.
 /// </summary>
 public sealed partial class WorkoutLogService(
     RunCoachDbContext db,

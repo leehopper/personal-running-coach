@@ -1278,6 +1278,94 @@
         ]
       }
     },
+    "/api/v1/workouts/logs/{workoutLogId}/review": {
+      "get": {
+        "tags": [
+          "WorkoutLogs"
+        ],
+        "parameters": [
+          {
+            "name": "workoutLogId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutReviewDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutReviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutReviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/workouts/logs/query": {
       "post": {
         "tags": [
@@ -1474,43 +1562,6 @@
         "type": "integer",
         "format": "int32"
       },
-      "AdaptationResponseDto": {
-        "required": [
-          "adaptationKind",
-          "kind",
-          "retryable"
-        ],
-        "type": "object",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/AdaptationResponseKind"
-          },
-          "adaptationKind": {
-            "$ref": "#/components/schemas/AdaptationKind"
-          },
-          "errorMessage": {
-            "type": "string",
-            "nullable": true
-          },
-          "retryable": {
-            "type": "boolean"
-          },
-          "retryAfterSeconds": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "AdaptationResponseKind": {
-        "enum": [
-          0,
-          1
-        ],
-        "type": "integer",
-        "format": "int32"
-      },
       "AuthResponseDto": {
         "required": [
           "email",
@@ -1614,7 +1665,6 @@
       },
       "ConfirmConversationalLogResponseDto": {
         "required": [
-          "adaptation",
           "workoutLogId"
         ],
         "type": "object",
@@ -1622,9 +1672,6 @@
           "workoutLogId": {
             "type": "string",
             "format": "uuid"
-          },
-          "adaptation": {
-            "$ref": "#/components/schemas/AdaptationResponseDto"
           }
         },
         "additionalProperties": false
@@ -1825,7 +1872,6 @@
       },
       "CreateWorkoutLogResponseDto": {
         "required": [
-          "adaptation",
           "workoutLogId"
         ],
         "type": "object",
@@ -1833,9 +1879,6 @@
           "workoutLogId": {
             "type": "string",
             "format": "uuid"
-          },
-          "adaptation": {
-            "$ref": "#/components/schemas/AdaptationResponseDto"
           }
         },
         "additionalProperties": false
@@ -3274,6 +3317,36 @@
           }
         },
         "additionalProperties": false
+      },
+      "WorkoutReviewDto": {
+        "required": [
+          "adaptationKind",
+          "status",
+          "workoutLogId"
+        ],
+        "type": "object",
+        "properties": {
+          "workoutLogId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkoutReviewStatus"
+          },
+          "adaptationKind": {
+            "$ref": "#/components/schemas/AdaptationKind"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkoutReviewStatus": {
+        "enum": [
+          0,
+          1,
+          2
+        ],
+        "type": "integer",
+        "format": "int32"
       },
       "WorkoutSegmentOutput": {
         "required": [

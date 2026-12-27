@@ -27,7 +27,7 @@ namespace RunCoach.Api.Tests.Modules.Training.Adaptation;
 
 /// <summary>
 /// Each adaptation integration test
-/// drives the pipeline, HTTP create + auth + antiforgery, or
+/// drives the pipeline, HTTP create + auth + antiforgery + the queued review, or
 /// <c>IMessageBus.InvokeForTenantAsync</c> for the concurrency race, never
 /// <c>EvaluateAdaptationHandler.Handle</c> directly, so Wolverine's transactional
 /// middleware, the chain-scoped <c>EventStreamUnexpectedMaxEventIdException</c>
@@ -83,9 +83,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         StubCoachingLlm.Reset();
     }
 
-    // ── Scenario 1: a committed log synchronously invokes the adaptation command ──
+    // ── Scenario 1: a committed log queues its review, which runs the adaptation command ──
     [Fact]
-    public async Task Create_CommittedLog_SynchronouslyInvokesEvaluation_AfterEfCommit()
+    public async Task Create_CommittedLog_ReviewsInBackground_AfterEfCommit()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -96,8 +96,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         // Act
         var response = await PostLogAsync(client, token, OnTargetEasyRequest(), ct);
 
-        // Assert. The 201 body already carries the handler's envelope, which is
-        // only possible if the command ran synchronously inside the request.
+        // Assert. The helper waited for the review that the save queued.
         var raw = await response.Content.ReadAsStringAsync(ct);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         raw.Should().NotContainEquivalentOf(
@@ -105,9 +104,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
         body.Should().NotBeNull();
-        body.Adaptation.Kind.Should().Be(
-            AdaptationResponseKind.Adapted,
-            because: "the create response surfaces the synchronous evaluation's envelope");
+        (await client.GetReviewAsync(body.WorkoutLogId, ct)).Status.Should().Be(
+            WorkoutReviewStatus.Reviewed,
+            because: "the queued review ran the evaluation");
 
         // The EF write happened outside the Wolverine handler: the relational row
         // exists via the repository path, while the handler's own side-effect (the
@@ -139,8 +138,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Adapted);
-        body.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(
+            WorkoutReviewStatus.Reviewed);
+        (await client.GetReviewAsync(body.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb,
             because: "an off-plan log is a no-op absorb");
 
@@ -171,7 +171,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb);
 
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "a Green Level 0 absorb is deterministic");
@@ -206,7 +206,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Nudge);
         StubCoachingLlm.StructuredCallCount.Should().Be(0, because: "an L1 micro-adjust is deterministic — no LLM call");
 
@@ -252,7 +252,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "the L2 path makes exactly one structured-output call");
 
@@ -404,7 +404,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
     public async Task Create_DoubleSubmit_SameLog_ExactlyOneEventAndTurn_ByteIdenticalReplay()
     {
         // Arrange. Replaying the create idempotency key replays the same
-        // WorkoutLogId, and the controller re-dispatches unconditionally.
+        // WorkoutLogId. The finished review is not queued again.
         var ct = TestContext.Current.CancellationToken;
         var (client, userId, token) = await RegisterLoginAndPrimeAsync();
         var planId = Guid.NewGuid();
@@ -422,11 +422,11 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         second.StatusCode.Should().Be(HttpStatusCode.Created);
         secondRaw.Should().Be(
             firstRaw,
-            because: "the marker short-circuit replays the byte-identical prior response");
+            because: "a replayed create returns the original log id");
 
         var events = await FetchPlanEventsAsync(userId, planId, ct);
         events.OfType<PlanAdaptedFromLog>().Should().ContainSingle(
-            because: "the second invocation was short-circuited by the WorkoutLogId-keyed marker");
+            because: "the second save found a finished review");
         var turns = await LoadTurnsAsync(userId, planId, ct);
         turns.Should().ContainSingle(because: "exactly one turn exists for the single committed event");
     }
@@ -451,11 +451,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var failedBody = await failed.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
 
-        // Assert 1, error envelope, nothing staged, marker released.
+        // Assert 1, failed review, nothing staged, marker released.
         failed.StatusCode.Should().Be(HttpStatusCode.Created);
-        failedBody!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Error);
-        failedBody.Adaptation.Retryable.Should().BeTrue();
-        failedBody.Adaptation.RetryAfterSeconds.Should().Be(30);
+        (await client.GetReviewAsync(failedBody!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
         (await LoadDocumentAsync<IdempotencyMarker>(userId, failedBody.WorkoutLogId, ct))
             .Should().BeNull(because: "a failed evaluation must not record a marker that poisons the retry");
         (await FetchPlanEventsAsync(userId, planId, ct))
@@ -470,7 +468,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
 
         // Assert 2, the retried invocation re-evaluated (a second LLM call) and committed.
         retriedBody!.WorkoutLogId.Should().Be(failedBody.WorkoutLogId, because: "A retry replays the same log id");
-        retriedBody.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(retriedBody.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(
             2, because: "the released marker let the retried invocation re-run the full evaluation");
@@ -571,10 +569,10 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             cancellationToken: ct);
         var fridayBody = await friday.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        thursdayBody!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(thursdayBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb,
             because: "an in-zone log inside the cooldown absorbs without re-firing");
-        fridayBody!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(fridayBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb);
 
         StubCoachingLlm.StructuredCallCount.Should().Be(
@@ -586,9 +584,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         turns.Should().ContainSingle(because: "the in-zone logs do not each produce an event");
     }
 
-    // ── Scenario 13: a terminal LLM failure returns the error envelope and leaves the plan unchanged ──
+    // ── Scenario 13: a terminal LLM failure fails the review and leaves the plan unchanged ──
     [Fact]
-    public async Task Create_TerminalLlmFailure_ErrorEnvelope_PlanUnchanged_MarkerReleased()
+    public async Task Create_TerminalLlmFailure_FailedReview_PlanUnchanged_MarkerReleased()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -596,9 +594,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var planId = Guid.NewGuid();
         await SeedActivePlanAsync(userId, planId, ct);
         await SeedSignalStateAsync(userId, planId, rollingScore: 2.0, ct);
-        const string terminalMessage = "The coaching request could not be completed.";
         StubCoachingLlm.UseStructuredBehavior(
-            () => throw new PermanentCoachingLlmException(terminalMessage, innerException: null));
+            () => throw new PermanentCoachingLlmException(
+                "The coaching request could not be completed.", innerException: null));
         var request = UnderPerformingTempoRequest(key: Guid.NewGuid());
 
         // Act
@@ -606,13 +604,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
 
-        // Assert. The synchronous response carries the error envelope (a 201: the
-        // log row had already committed), and nothing was staged.
+        // Assert. The save still answers 201, the review reads failed, and nothing was staged.
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        body!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Error);
-        body.Adaptation.ErrorMessage.Should().Be(terminalMessage);
-        body.Adaptation.Retryable.Should().BeFalse(
-            because: "a permanent failure advertises no auto-retry to the frontend");
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
 
         var persisted = await GetLogByIdAsync(userId, body.WorkoutLogId, ct);
         persisted.Should().NotBeNull(because: "the workout log itself is saved regardless of the LLM failure");
@@ -654,7 +648,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb,
             because: "the on-target log itself absorbs — the referral rides alongside, not instead");
 
@@ -696,7 +690,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        body!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb,
             because: "a score-driven L1 on a completed log absorbs — there is no missed session to swap");
 
@@ -735,7 +729,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         amber.StatusCode.Should().Be(HttpStatusCode.Created);
         var amberBody = await amber.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
-        amberBody!.Adaptation.AdaptationKind.Should().Be(
+        (await client.GetReviewAsync(amberBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(
             AdaptationKind.Absorb,
             because: "the cooldown dead-zone suppresses a would-be second restructure");
         StubCoachingLlm.StructuredCallCount.Should().Be(1, because: "only the crossing log reached the LLM");
@@ -774,9 +768,9 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var failedBody = await failed.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(
             cancellationToken: ct);
 
-        // Assert 1, error envelope, yet the referral committed and the marker released.
+        // Assert 1, failed review, yet the referral committed and the marker released.
         failed.StatusCode.Should().Be(HttpStatusCode.Created);
-        failedBody!.Adaptation.Kind.Should().Be(AdaptationResponseKind.Error);
+        (await client.GetReviewAsync(failedBody!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
         var failedEvents = await FetchPlanEventsAsync(userId, planId, ct);
         failedEvents.Should().HaveCount(
             SeededStreamLength + 1,
@@ -797,7 +791,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             cancellationToken: ct);
 
         // Assert 2, the retry restructures; the referral did not double-append.
-        retriedBody!.Adaptation.AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        (await client.GetReviewAsync(retriedBody!.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
         StubCoachingLlm.StructuredCallCount.Should().Be(2, because: "the released marker re-ran the evaluation");
         var retriedEvents = await FetchPlanEventsAsync(userId, planId, ct);
         retriedEvents.OfType<SafetySignalRaised>().Should().ContainSingle(
@@ -882,6 +876,113 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             .Which.Role.Should().Be(ConversationRole.SystemSafety);
         (await LoadDocumentAsync<IdempotencyMarker>(userId, workoutLogId, ct)).Should().BeNull(
             because: "both terminal failures release the marker");
+    }
+
+    // Check that the save and the review are independent.
+    [Fact]
+    public async Task Create_ReviewStillRunning_ReturnsAtOnce_AndReviewsInOrder()
+    {
+        // Arrange. The model call for the first run blocks until the test releases it.
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var planId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, planId, ct);
+        await SeedSignalStateAsync(userId, planId, rollingScore: 2.0, ct);
+        using var release = new ManualResetEventSlim();
+        StubCoachingLlm.UseStructuredBehavior(() =>
+            release.Wait(TimeSpan.FromSeconds(30))
+                ? CannedRestructureOutput()
+                : throw new InvalidOperationException("The test never released the review."));
+
+        try
+        {
+            // Act. Both saves return while the first review is blocked.
+            var first = await SaveWithoutWaitingAsync(client, token, UnderPerformingTempoRequest(), ct);
+            await AsyncWait.UntilAsync(
+                () => StubCoachingLlm.StructuredCallCount == 1,
+                TimeSpan.FromSeconds(30),
+                "the first review must reach the model",
+                ct);
+            var second = await SaveWithoutWaitingAsync(
+                client, token, LogRequest(Week1Thursday, 3000.0, 1170.0), ct);
+
+            // Assert. Both runs are saved, and the second review waits for the first.
+            (await GetLogsByUserAsync(userId, ct)).Should().HaveCount(2);
+            (await client.GetReviewAsync(first, ct)).Should().Be(
+                new WorkoutReviewDto(first, WorkoutReviewStatus.Pending, AdaptationKind: null));
+            (await client.GetReviewAsync(second, ct)).Status.Should().Be(WorkoutReviewStatus.Pending);
+
+            release.Set();
+            (await client.WaitForReviewAsync(first, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
+            (await client.WaitForReviewAsync(second, ct)).AdaptationKind.Should().Be(
+                AdaptationKind.Absorb, because: "the second review reads the cooldown the first one stored");
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Review_UnexpectedFault_IsRetried_AndThenSucceeds()
+    {
+        // Arrange. An unexpected fault, unlike a model failure, is worth another attempt.
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var planId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, planId, ct);
+        await SeedSignalStateAsync(userId, planId, rollingScore: 2.0, ct);
+        StubCoachingLlm.UseStructuredBehavior(() => StubCoachingLlm.StructuredCallCount == 1
+            ? throw new InvalidOperationException("unexpected fault")
+            : CannedRestructureOutput());
+
+        // Act
+        var response = await PostLogAsync(client, token, UnderPerformingTempoRequest(), ct);
+        var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+
+        // Assert
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).AdaptationKind.Should().Be(AdaptationKind.Restructure);
+        StubCoachingLlm.StructuredCallCount.Should().Be(2);
+        (await FetchPlanEventsAsync(userId, planId, ct)).OfType<PlanAdaptedFromLog>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Review_EveryAttemptFaults_ReadsFailed_AndTheRunStaysSaved()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var planId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, planId, ct);
+        await SeedSignalStateAsync(userId, planId, rollingScore: 2.0, ct);
+        StubCoachingLlm.UseStructuredBehavior(() => throw new InvalidOperationException("unexpected fault"));
+
+        // Act
+        var response = await PostLogAsync(client, token, UnderPerformingTempoRequest(), ct);
+        var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+
+        // Assert
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
+        StubCoachingLlm.StructuredCallCount.Should().Be(ReviewWorkoutHandler.MaxAttempts);
+        (await GetLogsByUserAsync(userId, ct)).Should().ContainSingle();
+        (await FetchPlanEventsAsync(userId, planId, ct)).Should().HaveCount(SeededStreamLength);
+    }
+
+    [Fact]
+    public async Task GetReview_AnotherRunnersLog_Returns404()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (owner, _, ownerToken) = await RegisterLoginAndPrimeAsync();
+        var (other, _, _) = await RegisterLoginAndPrimeAsync();
+        var saved = await PostLogAsync(owner, ownerToken, OnTargetEasyRequest(), ct);
+        var body = await saved.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+
+        // Act
+        using var response = await other.GetAsync($"{CreateLogPath}/{body!.WorkoutLogId}/review", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     /// <inheritdoc/>
@@ -997,12 +1098,30 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
             PerceivedEffort = effort,
         };
 
+    private static async Task<Guid> SaveWithoutWaitingAsync(
+        HttpClient client, string antiforgeryToken, CreateWorkoutLogRequestDto dto, CancellationToken ct)
+    {
+        using var request = BuildRequest(HttpMethod.Post, CreateLogPath, antiforgeryToken);
+        request.Content = JsonContent.Create(dto);
+        using var response = await client.SendAsync(request, ct);
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+        return body!.WorkoutLogId;
+    }
+
+    /// <summary>Saves a run and waits for its review, so the caller can assert on the result.</summary>
     private static async Task<HttpResponseMessage> PostLogAsync(
         HttpClient client, string antiforgeryToken, CreateWorkoutLogRequestDto dto, CancellationToken ct)
     {
         using var request = BuildRequest(HttpMethod.Post, CreateLogPath, antiforgeryToken);
         request.Content = JsonContent.Create(dto);
-        return await client.SendAsync(request, ct);
+        var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Created)
+        {
+            await client.WaitForReviewAsync(response, ct);
+        }
+
+        return response;
     }
 
     private static (HttpClient Client, CookieContainer Container) CreateCookieClient(RunCoachAppFactory factory)
@@ -1143,7 +1262,7 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
 
     /// <summary>
     /// Invokes <c>EvaluateAdaptationCommand</c> through the live Wolverine bus for
-    /// the user's tenant, exactly the controller's dispatch, capturing either the
+    /// the user's tenant, exactly the review's dispatch, capturing either the
     /// envelope or a recognized optimistic-concurrency conflict. Any OTHER failure
     /// propagates and fails the test; conflicts are never retried by the test.
     /// </summary>

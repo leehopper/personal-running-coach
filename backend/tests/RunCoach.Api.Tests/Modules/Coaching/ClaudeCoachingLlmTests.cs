@@ -188,21 +188,46 @@ public class ClaudeCoachingLlmTests
     }
 
     [Fact]
-    public void Constructor_ThrowsInvalidOperationException_WhenApiKeyIsMissing()
+    public async Task EveryCall_WithNoApiKey_FailsPermanently_WithoutSendingARequest()
+    {
+        // Arrange. The adapter must construct without a key, because controllers that inject it
+        // also serve pages that never call the model.
+        var ct = TestContext.Current.CancellationToken;
+        var sut = new ClaudeCoachingLlm(
+            _mockClient, DefaultSettings with { ApiKey = " " }, _logger);
+
+        // Act
+        var text = () => sut.GenerateAsync("system", "user", ct);
+        var structured = () => sut.GenerateStructuredAsync<MacroPlanOutput>("system", "user", ct);
+        var stream = async () =>
+        {
+            await foreach (var chunk in sut.StreamAsync("system", "user", ct))
+            {
+                chunk.Should().BeNull(because: "nothing may stream without a key");
+            }
+        };
+
+        // Assert
+        (await text.Should().ThrowAsync<PermanentCoachingLlmException>()).WithMessage("*isn't set up yet*");
+        await structured.Should().ThrowAsync<PermanentCoachingLlmException>();
+        await stream.Should().ThrowAsync<PermanentCoachingLlmException>();
+        _mockMessages.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Constructor_WithNoApiKey_DoesNotThrow()
     {
         // Arrange
-        var settingsWithNoKey = new CoachingLlmSettings
+        var options = Options.Create(DefaultSettings with { ApiKey = string.Empty });
+
+        // Act
+        var act = () =>
         {
-            ApiKey = string.Empty,
-            ModelId = "claude-sonnet-4-5-20250514",
+            using var sut = new ClaudeCoachingLlm(options, _logger);
         };
-        var options = Options.Create(settingsWithNoKey);
 
-        // Act & Assert
-        var act = () => new ClaudeCoachingLlm(options, _logger);
-
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*API key*not configured*");
+        // Assert
+        act.Should().NotThrow();
     }
 
     [Fact]
