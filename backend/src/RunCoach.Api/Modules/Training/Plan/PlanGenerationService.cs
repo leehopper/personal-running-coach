@@ -203,7 +203,7 @@ public sealed partial class PlanGenerationService : IPlanGenerationService
     /// <param name="promptStore">Prompt store consulted to record the active prompt version on <see cref="PlanGenerated"/>.</param>
     /// <param name="settings">Coaching LLM settings, supplies the model id stamped on <see cref="PlanGenerated"/>.</param>
     /// <param name="timeProvider">Time provider for the <see cref="PlanGenerated.GeneratedAt"/> stamp.</param>
-    /// <param name="localDate">App-local date provider supplying "today" for the date-aware horizon and the <see cref="PlanGenerated.PlanStartDate"/> anchor.</param>
+    /// <param name="localDate">Local date provider supplying the runner's "today" for the date-aware horizon and the <see cref="PlanGenerated.PlanStartDate"/> anchor.</param>
     /// <param name="logger">Logger.</param>
     public PlanGenerationService(
         IContextAssembler assembler,
@@ -266,7 +266,7 @@ public sealed partial class PlanGenerationService : IPlanGenerationService
             // Compute the date-aware horizon once: local "today" → the Sunday anchor → the
             // deterministic horizon from the parsed target-event date. Used for the prompt
             // constraint, the macro validator, and the PlanStartDate anchor.
-            var today = _localDate.Today();
+            var today = await _localDate.GetTodayAsync(userId, ct).ConfigureAwait(false);
             var planStartDate = PlanCalendar.StartOfTrainingWeek(today);
             var raceDate = ResolveTargetEventDate(profileSnapshot);
             var horizon = PlanHorizonCalculator.Compute(planStartDate, raceDate);

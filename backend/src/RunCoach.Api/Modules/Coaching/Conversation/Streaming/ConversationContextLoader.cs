@@ -10,7 +10,7 @@ namespace RunCoach.Api.Modules.Coaching.Conversation.Streaming;
 
 /// <summary>
 /// Default <see cref="IConversationContextLoader"/>. Groups the read-side
-/// data access the streaming orchestrator needs, the app-local date, the candidate
+/// data access the streaming orchestrator needs, the runner's local date, the candidate
 /// prescription resolution (delegated to the unchanged <see cref="IWorkoutLogService"/>),
 /// and the composed answer context, behind one collaborator. Reads run on a per-request
 /// tenanted Marten session keyed by the authenticated user id.
@@ -26,7 +26,8 @@ public sealed class ConversationContextLoader(
     private const int RecentTurnLimit = 10;
 
     /// <inheritdoc />
-    public DateOnly Today() => localDate.Today();
+    public Task<DateOnly> GetTodayAsync(Guid userId, CancellationToken ct) =>
+        localDate.GetTodayAsync(userId, ct);
 
     /// <inheritdoc />
     public Task<WorkoutPrescriptionSnapshot?> ResolveCandidatePrescriptionAsync(

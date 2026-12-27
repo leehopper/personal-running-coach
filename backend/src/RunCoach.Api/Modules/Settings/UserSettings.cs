@@ -39,6 +39,14 @@ public class UserSettings
     /// </summary>
     public PreferredUnits PreferredUnits { get; set; } = PreferredUnits.Kilometers;
 
+    /// <summary>
+    /// Gets or sets the IANA id of the runner's time zone, reported by their device.
+    /// <see langword="null"/> until the device reports one. It hints at where the runner
+    /// is, so keep it out of logs, traces and prompts.
+    /// </summary>
+    [MaxLength(TimeZoneIds.MaxLength)]
+    public string? TimeZone { get; set; }
+
     /// <summary>Gets or sets the audit timestamp for when the settings row was created.</summary>
     public DateTimeOffset CreatedOn { get; set; }
 

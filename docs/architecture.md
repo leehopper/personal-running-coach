@@ -4,7 +4,7 @@ A runner can request a plan, log what happened and see why the next workout chan
 
 ## Modules
 
-- **Identity and settings** handle sign-in and the runner's display preference. EF Core stores accounts and unit settings in PostgreSQL. The React client sends a session cookie and echoes the antiforgery request token on writes.
+- **Identity and settings** handle sign-in, the runner's display preference and their time zone. EF Core stores accounts and settings in PostgreSQL. The web app reports the device's time zone, and the API uses it to work out the runner's "today" for plans and chat. `App:TimeZone` covers a runner whose device has not reported one yet. The React client sends a session cookie and echoes the antiforgery request token on writes.
 - **Training** has calculators for paces and heart-rate zones, but plan building does not use them yet, so the model writes the paces in a plan. Training also records workouts and compares actuals with the original prescription. The deviation engine reports pace-band, distance and duration differences. The escalation classifier combines a rolling deviation score, missed days and a cooldown. Weekly distance is a load signal. The code does not calculate an acute-to-chronic load ratio.
 - **Coaching** collects onboarding answers, assembles context, sanitizes free text and calls Anthropic. Structured responses pass through typed validators. The conversation endpoint streams replies with server-sent events. A workout mentioned in chat stays a draft until the runner confirms it.
 

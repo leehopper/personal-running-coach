@@ -121,6 +121,16 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.unitPreferenceDto,
       }),
     }),
+    putApiV1SettingsTimeZone: build.mutation<
+      PutApiV1SettingsTimeZoneApiResponse,
+      PutApiV1SettingsTimeZoneApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/api/v1/settings/time-zone`,
+        method: 'PUT',
+        body: queryArg.timeZoneDto,
+      }),
+    }),
     postApiV1WorkoutsLogs: build.mutation<
       PostApiV1WorkoutsLogsApiResponse,
       PostApiV1WorkoutsLogsApiArg
@@ -204,6 +214,10 @@ export type GetApiV1SettingsUnitsApiArg = void
 export type PutApiV1SettingsUnitsApiResponse = /** status 200 OK */ UnitPreferenceDto
 export type PutApiV1SettingsUnitsApiArg = {
   unitPreferenceDto: UnitPreferenceDto
+}
+export type PutApiV1SettingsTimeZoneApiResponse = unknown
+export type PutApiV1SettingsTimeZoneApiArg = {
+  timeZoneDto: TimeZoneDto
 }
 export type PostApiV1WorkoutsLogsApiResponse = /** status 201 Created */ CreateWorkoutLogResponseDto
 export type PostApiV1WorkoutsLogsApiArg = {
@@ -629,6 +643,9 @@ export type RegeneratePlanRequestDto = {
 export type UnitPreferenceDto = {
   preferredUnits: PreferredUnits
 }
+export type TimeZoneDto = {
+  timeZone: string
+}
 export type CreateWorkoutLogResponseDto = {
   workoutLogId: string
   adaptation: AdaptationResponseDto
@@ -698,6 +715,7 @@ export const {
   usePostApiV1PlanRegenerateMutation,
   useGetApiV1SettingsUnitsQuery,
   usePutApiV1SettingsUnitsMutation,
+  usePutApiV1SettingsTimeZoneMutation,
   usePostApiV1WorkoutsLogsMutation,
   usePostApiV1WorkoutsLogsQueryMutation,
   useGetApiV1WorkoutsLogsPrescribedQuery,

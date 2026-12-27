@@ -4,15 +4,15 @@ namespace RunCoach.Api.Modules.Coaching.Conversation.Streaming;
 
 /// <summary>
 /// Owns the read-side grounding for the streaming Q&amp;A endpoint: the
-/// app-local date, the server-authoritative candidate-prescription resolution, and the
+/// runner's local date, the server-authoritative candidate-prescription resolution, and the
 /// composed answer context (plan + recent logs + recent interactive turns). Extracted
 /// from <see cref="ConversationStreamService"/> so the orchestrator depends on one
 /// read-side collaborator rather than five raw data-access services.
 /// </summary>
 public interface IConversationContextLoader
 {
-    /// <summary>Gets the app-local "today" (the classifier resolves relative dates against it).</summary>
-    DateOnly Today();
+    /// <summary>Gets the runner's local "today" (the classifier resolves relative dates against it).</summary>
+    Task<DateOnly> GetTodayAsync(Guid userId, CancellationToken ct);
 
     /// <summary>
     /// Resolves the server-authoritative candidate prescription a run on

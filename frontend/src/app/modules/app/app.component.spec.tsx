@@ -27,6 +27,11 @@ vi.mock('~/modules/auth/hooks/auth.hooks', async () => {
   }
 })
 
+// Reports the device time zone over the network once signed in; covered by its own spec.
+vi.mock('~/modules/settings/hooks/use-report-time-zone.hooks', () => ({
+  useReportTimeZone: () => undefined,
+}))
+
 // `useGetOnboardingStateQuery` is hoisted so each test can configure
 // the return value independently without re-importing.
 const { getOnboardingStateMock } = vi.hoisted(() => ({

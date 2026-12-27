@@ -2061,7 +2061,8 @@ public sealed class PlanGenerationServiceTests
         // clock so the existing PlanStartDate assertions stay valid. Tests that
         // exercise anchoring pass an explicit localToday instead.
         var localDate = Substitute.For<ILocalDateProvider>();
-        localDate.Today().Returns(localToday ?? DateOnly.FromDateTime(effectiveNow.UtcDateTime));
+        localDate.GetTodayAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(localToday ?? DateOnly.FromDateTime(effectiveNow.UtcDateTime));
 
         var sut = new PlanGenerationService(
             assembler,

@@ -30,6 +30,8 @@ public sealed class ContextAssemblerConversationTests
     private const string WorkoutNoteCloseTag = "</WORKOUT_NOTE>";
     private const string SectionCloseTag = "</SECTION_NAME>";
 
+    private static readonly DateOnly Today = new(2026, 6, 25);
+
     [Fact]
     public async Task ComposeForClassificationAsync_LoadsClassifierPrompt_InjectsToday_SanitizesOnce()
     {
@@ -93,6 +95,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [CreateLog(new DateOnly(2026, 6, 24), "easy run")],
             [new ConversationContextTurn(ConversationParticipant.User, "what should I do tomorrow")],
@@ -119,6 +122,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [],
             [],
@@ -138,6 +142,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [CreateLog(new DateOnly(2026, 6, 24), "raw unsanitized note")],
             [],
@@ -159,6 +164,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act. Pass oldest-first to prove the assembler reorders newest-first.
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [older, newer],
             [],
@@ -180,6 +186,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             plan: null,
             [],
             [],
@@ -187,6 +194,7 @@ public sealed class ContextAssemblerConversationTests
             TestContext.Current.CancellationToken);
 
         // Assert
+        composition.UserMessage.Should().Contain("Today: 2026-06-25 (Thursday)");
         composition.UserMessage.Should().Contain("No active plan.");
     }
 
@@ -201,6 +209,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [],
             [hostileTurn],
@@ -226,6 +235,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [hostileLog],
             [],
@@ -247,6 +257,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [],
             [
@@ -269,6 +280,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var composition = await sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [CreateLog(new DateOnly(2026, 6, 24), "tempo felt strong")],
             [],
@@ -288,6 +300,7 @@ public sealed class ContextAssemblerConversationTests
 
         // Act
         var act = () => sut.ComposeForConversationAsync(
+            Today,
             CreatePlan(),
             [],
             [],

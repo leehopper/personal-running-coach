@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -135,6 +135,37 @@ describe('LogPage', () => {
   afterEach(() => {
     toast.dismiss()
     vi.restoreAllMocks()
+  })
+
+  describe('left open past midnight', () => {
+    const openAt2355ThenPassMidnight = (beforeMidnight: () => void): void => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 5, 12, 23, 55))
+      renderPage()
+      beforeMidnight()
+      act(() => {
+        vi.advanceTimersByTime(10 * 60_000)
+      })
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('moves an untouched form on to the new day', () => {
+      openAt2355ThenPassMidnight(() => undefined)
+
+      expect(screen.getByLabelText('Date')).toHaveValue('2026-06-13')
+    })
+
+    it('keeps the date once the runner has started filling the form in', () => {
+      openAt2355ThenPassMidnight(() => {
+        fireEvent.change(screen.getByLabelText('Distance (km)'), { target: { value: '5' } })
+      })
+
+      expect(screen.getByLabelText('Date')).toHaveValue('2026-06-12')
+      expect(screen.getByLabelText('Distance (km)')).toHaveValue('5')
+    })
   })
 
   it('renders the core fields with optional metrics collapsed by default', () => {

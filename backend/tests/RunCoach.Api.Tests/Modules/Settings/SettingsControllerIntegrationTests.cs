@@ -14,7 +14,7 @@ using RunCoach.Api.Tests.Infrastructure;
 namespace RunCoach.Api.Tests.Modules.Settings;
 
 /// <summary>
-/// Tests reading and updating the authenticated runner's display units.
+/// Tests reading and updating the authenticated runner's display units and time zone.
 /// </summary>
 [Collection("Integration")]
 [Trait("Category", "Integration")]
@@ -26,6 +26,7 @@ public class SettingsControllerIntegrationTests(RunCoachAppFactory factory)
     private const string AntiforgeryRequestCookieName = AuthCookieNames.AntiforgeryRequest;
     private const string AntiforgeryHeaderName = AuthCookieNames.AntiforgeryHeader;
     private const string UnitsPath = "/api/v1/settings/units";
+    private const string TimeZonePath = "/api/v1/settings/time-zone";
 
     private static readonly Uri BaseUri = new("https://localhost");
 
@@ -148,6 +149,88 @@ public class SettingsControllerIntegrationTests(RunCoachAppFactory factory)
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
         var row = await GetSettingsRowAsync(userId, ct);
         row.Should().BeNull(because: "an undefined enum value is rejected at the boundary and never persisted");
+    }
+
+    [Fact]
+    public async Task PutTimeZone_IsPerUserScoped_AndKeepsUnits()
+    {
+        // Arrange. User A has chosen miles before the device reports a zone; user B never reports one.
+        var ct = TestContext.Current.CancellationToken;
+        var (clientA, userA, tokenA) = await RegisterLoginAndPrimeAsync();
+        var (clientB, userB, tokenB) = await RegisterLoginAndPrimeAsync();
+        (await PutUnitsAsync(clientA, tokenA, PreferredUnits.Miles, ct)).EnsureSuccessStatusCode();
+        (await PutUnitsAsync(clientB, tokenB, PreferredUnits.Miles, ct)).EnsureSuccessStatusCode();
+
+        // Act. The runner travels, so the second report replaces the first.
+        var first = await PutTimeZoneAsync(clientA, tokenA, "Asia/Kolkata", ct);
+        var second = await PutTimeZoneAsync(clientA, tokenA, "Pacific/Auckland", ct);
+
+        // Assert
+        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        second.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var rowA = await GetSettingsRowAsync(userA, ct);
+        rowA!.TimeZone.Should().Be("Pacific/Auckland");
+        rowA.PreferredUnits.Should().Be(PreferredUnits.Miles, because: "a time-zone write must not reset the units");
+        (await GetSettingsRowAsync(userB, ct))!.TimeZone.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PutTimeZone_RowLessUser_CreatesRowWithDefaultUnits()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+
+        // Act
+        var response = await PutTimeZoneAsync(client, token, "UTC", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var row = await GetSettingsRowAsync(userId, ct);
+        row!.TimeZone.Should().Be("UTC");
+        row.PreferredUnits.Should().Be(PreferredUnits.Kilometers);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Mars/Olympus_Mons")]
+    [InlineData("Eastern Standard Time")]
+    [InlineData("../../etc/passwd")]
+    public async Task PutTimeZone_UnknownId_Returns400_NoRowPersisted(string timeZone)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+
+        // Act
+        var response = await PutTimeZoneAsync(client, token, timeZone, ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await GetSettingsRowAsync(userId, ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PutTimeZone_WithoutAntiforgeryToken_Rejected_NoRowPersisted()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, _) = await RegisterLoginAndPrimeAsync();
+
+        // Act
+        var response = await client.PutAsync(TimeZonePath, JsonContent.Create(new TimeZoneDto("UTC")), ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await GetSettingsRowAsync(userId, ct)).Should().BeNull();
+    }
+
+    private static async Task<HttpResponseMessage> PutTimeZoneAsync(
+        HttpClient client, string antiforgeryToken, string timeZone, CancellationToken ct)
+    {
+        using var request = BuildRequest(HttpMethod.Put, TimeZonePath, antiforgeryToken);
+        request.Content = JsonContent.Create(new TimeZoneDto(timeZone));
+        return await client.SendAsync(request, ct);
     }
 
     private static async Task<HttpResponseMessage> PutUnitsAsync(

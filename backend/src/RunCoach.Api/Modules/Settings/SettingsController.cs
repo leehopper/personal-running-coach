@@ -9,9 +9,10 @@ namespace RunCoach.Api.Modules.Settings;
 
 /// <summary>
 /// Per-user settings endpoints. The unit preference is
-/// a frontend-display-only choice, these routes never touch stored km/SI data or
-/// the km-native plan-gen prompt. The read is a safe GET (authenticated, no
-/// antiforgery); the write is state-changing and gated by both
+/// a frontend-display-only choice, its routes never touch stored km/SI data or
+/// the km-native plan-gen prompt. The time zone decides which calendar day is
+/// "today" for the runner. The read is a safe GET (authenticated, no
+/// antiforgery); each write is state-changing and gated by both
 /// <see cref="AuthPolicies.CookieOrBearer"/> and
 /// <see cref="RequireAntiforgeryTokenAttribute"/> per the repo's contract.
 /// </summary>
@@ -24,6 +25,7 @@ public sealed partial class SettingsController(
 {
     private const string MissingUserType = "https://runcoach.app/problems/missing-user-claim";
     private const string InvalidUnitPreferenceType = "https://runcoach.app/problems/invalid-unit-preference";
+    private const string InvalidTimeZoneType = "https://runcoach.app/problems/invalid-time-zone";
 
     /// <summary>
     /// GET /api/v1/settings/units, the caller's preferred distance units. Returns
@@ -85,6 +87,42 @@ public sealed partial class SettingsController(
         return Ok(new UnitPreferenceDto(request.PreferredUnits));
     }
 
+    /// <summary>
+    /// PUT /api/v1/settings/time-zone, record the time zone of the caller's device
+    /// (upsert, last-write-wins). Antiforgery-gated.
+    /// </summary>
+    /// <param name="request">The IANA time-zone id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>204 once stored; 400 on an id the server does not know.</returns>
+    [HttpPut("time-zone")]
+    [RequireAntiforgeryToken]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> PutTimeZone([FromBody] TimeZoneDto request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!TryGetUserId(out var userId))
+        {
+            LogMissingUserClaim(logger);
+            return MissingUserClaim();
+        }
+
+        if (!TimeZoneIds.TryResolve(request.TimeZone, out _))
+        {
+            LogInvalidTimeZone(logger, userId);
+            return Problem(
+                type: InvalidTimeZoneType,
+                title: "Invalid time zone",
+                detail: "timeZone must be an IANA time-zone id.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        await service.SetTimeZoneAsync(userId, request.TimeZone, ct).ConfigureAwait(false);
+        return NoContent();
+    }
+
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Settings request rejected: authenticated user id claim was missing or malformed.")]
@@ -94,6 +132,11 @@ public sealed partial class SettingsController(
         Level = LogLevel.Information,
         Message = "Set-units rejected for user {UserId}: preferredUnits {PreferredUnits} is not a defined value.")]
     private static partial void LogInvalidUnitPreference(ILogger logger, Guid userId, int preferredUnits);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Set-time-zone rejected for user {UserId}: the id is not a known IANA zone.")]
+    private static partial void LogInvalidTimeZone(ILogger logger, Guid userId);
 
     private bool TryGetUserId(out Guid userId)
     {

@@ -45,7 +45,7 @@ public static class ServiceCollectionExtensions
         var appClockSection = configuration.GetSection(AppClockSettings.SectionName);
         services.Configure<AppClockSettings>(appClockSection);
         var appClockSettings = appClockSection.Get<AppClockSettings>() ?? new AppClockSettings();
-        if (!TimeZoneResolves(appClockSettings.TimeZone))
+        if (!TimeZoneIds.TryResolve(appClockSettings.TimeZone, out _))
         {
             throw new InvalidOperationException(
                 $"Configured App:TimeZone '{appClockSettings.TimeZone}' is not a resolvable IANA time-zone id.");
@@ -54,11 +54,10 @@ public static class ServiceCollectionExtensions
         // System services, TimeProvider for deterministic date/time operations.
         services.AddSingleton(TimeProvider.System);
 
-        // App-local date provider, singleton, stateless wrapper over
-        // TimeProvider + the configured app time zone. A type registration (not a lambda
-        // factory) keeps Wolverine 6 handler codegen happy for any future
-        // handler that resolves it.
-        services.AddSingleton<ILocalDateProvider, LocalDateProvider>();
+        // Local date provider, scoped because it reads the runner's time zone through the
+        // request DbContext. A type registration (not a lambda factory) keeps Wolverine 6
+        // handler codegen happy: plan generation resolves it inside two handlers.
+        services.AddScoped<ILocalDateProvider, LocalDateProvider>();
 
         // Training module, stateless computation services (singleton).
         services.AddSingleton<IPaceZoneIndexCalculator, PaceZoneIndexCalculator>();
@@ -150,28 +149,5 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPlanGenerationService, PlanGenerationService>();
 
         return services;
-    }
-
-    /// <summary>
-    /// Returns true when <paramref name="timeZoneId"/> is a non-empty IANA id the runtime can
-    /// resolve. Used by the <see cref="AppClockSettings"/> startup validation so an unresolvable
-    /// zone fails fast at boot rather than on first use in <see cref="LocalDateProvider"/>.
-    /// </summary>
-    private static bool TimeZoneResolves(string? timeZoneId)
-    {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            return false;
-        }
-
-        try
-        {
-            _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            return true;
-        }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            return false;
-        }
     }
 }

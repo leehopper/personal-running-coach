@@ -17,3 +17,9 @@ export const PutApiV1SettingsUnitsBody = zod.strictObject({
 export const PutApiV1SettingsUnitsResponse = zod.strictObject({
   preferredUnits: zod.union([zod.literal(0), zod.literal(1)]),
 })
+
+export const PutApiV1SettingsTimeZoneBody = zod.strictObject({
+  timeZone: zod.string(),
+})
+
+export const PutApiV1SettingsTimeZoneResponse = zod.void()
