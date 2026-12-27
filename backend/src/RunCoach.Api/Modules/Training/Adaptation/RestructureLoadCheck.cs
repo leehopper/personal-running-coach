@@ -10,13 +10,16 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// <remarks>
 /// Each week is judged alone, so a cut in one week cannot hide a rise in another. Paces and
 /// minutes are not compared: easing a tempo run into an easy run of the same length adds minutes
-/// and is not a rise. A run given only by time counts at <see cref="MinutesPerKm"/>, so it cannot
-/// be added unseen. Cross-training is not running load.
+/// and is not a rise. A run given only by time counts at an estimated distance, so it
+/// cannot be added unseen. Cross-training is not running load.
 /// </remarks>
 internal static class RestructureLoadCheck
 {
-    /// <summary>The pace assumed for a run that has minutes but no distance.</summary>
-    private const int MinutesPerKm = 5;
+    /// <summary>The pace assumed for a proposed run that has minutes but no distance.</summary>
+    private const int FastMinutesPerKm = 4;
+
+    /// <summary>The pace assumed for a planned run that has minutes but no distance.</summary>
+    private const int SlowMinutesPerKm = 10;
 
     /// <summary>Finds the first rise in load, if there is one.</summary>
     /// <param name="diff">The computed difference between the current plan and the proposal.</param>
@@ -41,14 +44,14 @@ internal static class RestructureLoadCheck
             ?? TargetRise();
 
         RestructureLoadIncrease? WorkoutRise(IReadOnlyList<WorkoutChange> changes, string scope) =>
-            Rise(changes, RunningKm, "running distance" + scope)
-            ?? Rise(changes, HardKm, "hard running distance" + scope)
-            ?? Rise(changes, FastKm, "interval distance" + scope);
+            Measure(changes, IsRun, "running distance" + scope)
+            ?? Measure(changes, IsHard, "hard running distance" + scope)
+            ?? Measure(changes, IsFast, "interval distance" + scope);
 
-        RestructureLoadIncrease? Rise(
-            IReadOnlyList<WorkoutChange> changes, Func<WorkoutOutput?, int> measure, string name)
+        RestructureLoadIncrease? Measure(
+            IReadOnlyList<WorkoutChange> changes, Func<WorkoutType, bool> counts, string name)
         {
-            var increase = changes.Sum(change => measure(change.After) - measure(change.Before));
+            var increase = changes.Sum(change => Rise(change, counts));
             return increase > 0 ? new RestructureLoadIncrease(currentWeekNumber, name, increase) : null;
         }
 
@@ -66,20 +69,33 @@ internal static class RestructureLoadCheck
         }
     }
 
-    // A negative distance or time from the model counts as zero, so it cannot offset another day.
-    private static int RunningKm(WorkoutOutput? workout) => workout switch
+    // A run without a distance is estimated so the doubt never hides a rise: fast when proposed, slow
+    // when replaced. Two runs given by time use the same pace, so equal minutes stay equal.
+    private static int Rise(WorkoutChange change, Func<WorkoutType, bool> counts)
     {
-        null or { WorkoutType: WorkoutType.CrossTrain } => 0,
-        { TargetDistanceKm: > 0 } => workout.TargetDistanceKm,
-        { TargetDurationMinutes: > 0 } => Math.Max(1, workout.TargetDurationMinutes / MinutesPerKm),
-        _ => 0,
-    };
+        var replacedPace = IsTimeOnly(change.After) ? FastMinutesPerKm : SlowMinutesPerKm;
+        return Km(change.After, counts, FastMinutesPerKm) - Km(change.Before, counts, replacedPace);
+    }
 
-    private static int HardKm(WorkoutOutput? workout) =>
-        workout?.WorkoutType is WorkoutType.Tempo or WorkoutType.Interval or WorkoutType.Repetition
-            ? RunningKm(workout)
-            : 0;
+    // A negative distance or time from the model counts as zero, so it cannot offset another day.
+    private static int Km(WorkoutOutput? workout, Func<WorkoutType, bool> counts, int minutesPerKm)
+    {
+        if (workout is null || !counts(workout.WorkoutType))
+        {
+            return 0;
+        }
 
-    private static int FastKm(WorkoutOutput? workout) =>
-        workout?.WorkoutType is WorkoutType.Interval or WorkoutType.Repetition ? RunningKm(workout) : 0;
+        return IsTimeOnly(workout)
+            ? (int)Math.Ceiling(workout.TargetDurationMinutes / (double)minutesPerKm)
+            : Math.Max(0, workout.TargetDistanceKm);
+    }
+
+    private static bool IsTimeOnly(WorkoutOutput? workout) =>
+        workout is { TargetDistanceKm: <= 0, TargetDurationMinutes: > 0 };
+
+    private static bool IsRun(WorkoutType type) => type != WorkoutType.CrossTrain;
+
+    private static bool IsHard(WorkoutType type) => type == WorkoutType.Tempo || IsFast(type);
+
+    private static bool IsFast(WorkoutType type) => type is WorkoutType.Interval or WorkoutType.Repetition;
 }

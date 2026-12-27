@@ -67,6 +67,28 @@ public sealed class RestructureLoadCheckTests
         Find([Change(5, null, Run(0))]).Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(4, false)]
+    public void FindIncrease_RunGivenByTimeGetsADistance_AssumesTheOldRunWasSlow(int km, bool expectedRise)
+    {
+        // Forty minutes could be as little as 4 km.
+        var actual = Find([Change(5, Run(0), Run(km))]);
+
+        actual.HasValue.Should().Be(expectedRise);
+    }
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(40, false)]
+    [InlineData(30, false)]
+    public void FindIncrease_BothRunsGivenByTime_ComparesTheMinutes(int minutes, bool expectedRise)
+    {
+        var actual = Find([Change(5, Run(0), Run(0) with { TargetDurationMinutes = minutes })]);
+
+        actual.HasValue.Should().Be(expectedRise);
+    }
+
     [Fact]
     public void FindIncrease_NegativeDistance_CannotOffsetAnotherDay()
     {
