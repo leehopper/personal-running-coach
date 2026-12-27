@@ -44,7 +44,7 @@ export type {
   ConversationMessageRequestDto,
 } from './rtk/api'
 
-export type { UnitPreferenceDto } from './rtk/api'
+export type { TimeZoneDto, UnitPreferenceDto } from './rtk/api'
 
 export type {
   PrimaryGoalInputDto,

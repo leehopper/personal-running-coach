@@ -15,6 +15,7 @@ import { HistoryPage } from '~/modules/logging/pages/history.page'
 import { LogPage } from '~/modules/logging/pages/log.page'
 import { OnboardingPage } from '~/modules/onboarding/pages/onboarding.page'
 import { HomePage } from '~/modules/plan/pages/home.page'
+import { useReportTimeZone } from '~/modules/settings/hooks/use-report-time-zone.hooks'
 import { SettingsPage } from '~/modules/settings/pages/settings.page'
 import { LoginPage } from '~/pages/login/login.page'
 import { RegisterPage } from '~/pages/register/register.page'
@@ -136,6 +137,7 @@ const AppShell = () => {
   useAuthBootstrap()
   useAuthBroadcastListener()
   useGlobalErrorReporter()
+  useReportTimeZone()
 
   return (
     <>

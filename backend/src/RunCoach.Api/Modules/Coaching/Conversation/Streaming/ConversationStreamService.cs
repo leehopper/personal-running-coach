@@ -109,7 +109,8 @@ public sealed partial class ConversationStreamService(
         ErrorFrame? classifyError = null;
         try
         {
-            intent = await classifier.ClassifyAsync(contextLoader.Today(), message, ct).ConfigureAwait(false);
+            var today = await contextLoader.GetTodayAsync(userId, ct).ConfigureAwait(false);
+            intent = await classifier.ClassifyAsync(today, message, ct).ConfigureAwait(false);
         }
         catch (CoachingLlmException ex)
         {

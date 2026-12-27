@@ -30,6 +30,7 @@ import {
   resolveCurrentWeek,
   usePlan,
 } from '~/modules/plan/hooks/use-plan.hooks'
+import { useToday } from '~/modules/plan/hooks/use-today.hooks'
 import type {
   MesoDaySlotDto,
   MicroWorkoutCardDto,
@@ -140,13 +141,13 @@ const resolveHeroContent = (
  * `goalDescription` reflects the absence of a named race, and THE BLOCK
  * renders no goal chip. No special-casing required at the page level.
  *
- * This is the page's single `new Date()` call site: `today`
+ * This is the page's single clock read: `today`
  * (a raw wall-clock `Date`) fans into `todayUtc` (a UTC-midnight epoch)
  * exactly once, immediately, and every downstream section reads one or the
- * other, never a second `new Date()`.
+ * other, never a second clock read.
  */
 const PlanLayout = ({ plan }: PlanLayoutProps): ReactElement => {
-  const today = new Date()
+  const today = useToday()
   const todayUtc = toUtcMidnight(today)
   // Explicit 2nd arg, do NOT rely on `resolveCurrentWeek`'s
   // `referenceDate = new Date()` default here, which would silently

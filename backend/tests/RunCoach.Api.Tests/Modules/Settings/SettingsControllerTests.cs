@@ -48,6 +48,23 @@ public class SettingsControllerTests
             Arg.Any<Guid>(), Arg.Any<PreferredUnits>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task PutTimeZone_NoUserIdClaim_Returns401_WithoutWritingSettings()
+    {
+        // Arrange
+        var (controller, service) = CreateController(withUserIdClaim: false);
+        var ct = TestContext.Current.CancellationToken;
+
+        // Act
+        var actual = await controller.PutTimeZone(new TimeZoneDto("Pacific/Auckland"), ct);
+
+        // Assert
+        actual.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        await service.DidNotReceiveWithAnyArgs().SetTimeZoneAsync(
+            Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     private static (SettingsController Controller, IUserSettingsService Service) CreateController(bool withUserIdClaim)
     {
         var service = Substitute.For<IUserSettingsService>();

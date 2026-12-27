@@ -68,7 +68,7 @@ public sealed partial class PlanGenerationService
 
         try
         {
-            var today = _localDate.Today();
+            var today = await _localDate.GetTodayAsync(userId, ct).ConfigureAwait(false);
             var horizon = PlanHorizonCalculator.Compute(planStartDate, targetEventDate);
 
             // Same cacheable-prefix composition the bootstrap chain uses, no regeneration intent on
