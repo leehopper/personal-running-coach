@@ -1,4 +1,5 @@
 version: 2
+# Ignore rules use update-types so that security updates still get through.
 updates:
   - package-ecosystem: nuget
     directory: /backend
@@ -13,14 +14,22 @@ updates:
           - patch
     ignore:
       - dependency-name: "WolverineFx*"
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
       # Move StyleCop by hand: rule changes can break the build.
       - dependency-name: StyleCop.Analyzers
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
       # These follow the .NET version, so they move with a .NET upgrade.
       - dependency-name: "Microsoft.AspNetCore*"
         update-types: [version-update:semver-major]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: [version-update:semver-major]
-      - dependency-name: "Microsoft.Extensions.*"
+      - dependency-name: "Microsoft.Extensions.Configuration*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.Extensions.Hosting*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Npgsql.EntityFrameworkCore*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.Bcl.*"
         update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
@@ -32,6 +41,8 @@ updates:
     groups:
       vitest:
         patterns: [vitest, "@vitest/*"]
+      opentelemetry:
+        patterns: ["@opentelemetry/*"]
       minor-and-patch:
         update-types:
           - minor
@@ -43,8 +54,9 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: typescript
         update-types: [version-update:semver-major]
-      # Move these together by hand: core needs an older api than the group picks.
-      - dependency-name: "@opentelemetry/*"
+      # OpenTelemetry core 2.x needs an api version below 1.10.
+      - dependency-name: "@opentelemetry/api"
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: github-actions
     directory: /

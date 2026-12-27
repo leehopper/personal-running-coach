@@ -38,8 +38,8 @@
   <ItemGroup>
     <!--
       Copy the xUnit v3 runner config next to the built assembly so the runner
-      picks up `parallelizeTestCollections: false` at execution time. The
-      assembly-level [CollectionBehavior(DisableTestParallelization = true)]
+      picks up `parallelMode: none` at execution time. The
+      assembly-level [Parallelization(Mode = ParallelMode.None)]
       attribute is the primary mechanism (see Infrastructure/AssemblyInfo.cs);
       this file is the belt-and-suspenders runner-side override.
     -->

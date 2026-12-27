@@ -29,7 +29,6 @@ See [font licenses](THIRD-PARTY-LICENSES.md) for the bundled fonts.
 | Microsoft.Extensions.Configuration.UserSecrets | MIT |
 | Microsoft.Extensions.TimeProvider.Testing | MIT |
 | Microsoft.Testing.Extensions.TrxReport | MIT |
-| Microsoft.Testing.Platform.MSBuild | MIT |
 | Npgsql.EntityFrameworkCore.PostgreSQL | PostgreSQL |
 | NSubstitute | BSD-3-Clause |
 | OpenTelemetry | Apache-2.0 |

@@ -1,13 +1,8 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <!-- Pin transitive package versions too. Required so the MTP-family
-         transitives that xunit.v3 pulls (`Microsoft.Testing.Extensions.Telemetry`,
-         `Microsoft.Testing.Platform.MSBuild`) honor the 2.x versions declared
-         below instead of resolving to xunit.v3 3.2.2's transitive 1.x line,
-         which throws `TypeLoadException: Could not load type
-         Microsoft.Testing.Platform.Extensions.TestHost.IDataConsumer` on
-         test-host startup. Lift this once xunit.v3 ships an MTP-2.x release. -->
+    <!-- Pin transitive package versions too. The Microsoft.Bcl.Cryptography
+         security pin below depends on this. -->
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
