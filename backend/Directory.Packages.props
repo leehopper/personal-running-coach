@@ -70,7 +70,7 @@
     <!-- AI Evaluation -->
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="11.1.0" />
-    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="11.1.0" />
     <!-- Testing -->
     <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
     <PackageVersion Include="FluentAssertions" Version="8.12.1" />
@@ -85,19 +85,12 @@
          release. -->
     <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.3" />
     <PackageVersion Include="Microsoft.Testing.Platform.MSBuild" Version="2.5.3" />
-    <PackageVersion Include="Microsoft.Testing.Extensions.Telemetry" Version="2.2.2" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.Telemetry" Version="2.5.3" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" Version="2.5.3" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="Respawn" Version="7.0.0" />
     <!-- Transitive-only pin (applied via CentralPackageTransitivePinningEnabled):
-         Testcontainers.PostgreSql pulls SSH.NET 2025.1.0, which carries the
-         high-severity advisory GHSA-q939-rpr3-3284 that NuGetAudit escalates
-         to a restore-fatal NU1903 under TreatWarningsAsErrors. 2026.0.0 is the
-         first patched release. Drop this pin once Testcontainers ships against
-         a patched SSH.NET. -->
-    <PackageVersion Include="SSH.NET" Version="2026.0.0" />
-    <!-- Transitive-only pin: JwtBearer pulls Microsoft.IdentityModel.Tokens,
-         which brings 10.0.2 and the high-severity advisory
+         JwtBearer pulls Microsoft.IdentityModel.Tokens, which brings 10.0.2 and the high-severity advisory
          GHSA-jhxf-6qff-p2jg. 10.0.16 is the first patched 10.0 release. Drop
          this pin once that package ships against a patched version. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
