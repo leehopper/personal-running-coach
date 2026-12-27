@@ -1,5 +1,7 @@
 # Contributing
 
+Thanks for your interest. Open an issue before a large change, so we can agree on the approach first. Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities [privately](SECURITY.md).
+
 Start with the [quick start](README.md#quick-start). Run the API and Vite on the host. Compose supplies PostgreSQL. Keep local settings and keys out of source control.
 
 ## Local HTTPS is required
@@ -27,6 +29,10 @@ Run `EVAL_CACHE_MODE=Replay dotnet test --solution backend/RunCoach.slnx` with D
 Use Conventional Commits. One example is `fix(plan): preserve the Sunday workout after a retry`.
 
 Describe the runner-visible change, the reason and the checks you ran. Include screenshots for visual changes. Keep changes to stored events backward compatible. See the [review checklist](REVIEW.md).
+
+Never include keys, real training data or health details, in issues and pull requests too.
+
+Contributions are licensed under [Apache 2.0](LICENSE). Changes to the [coaching prompts](backend/src/RunCoach.Api/Prompts/README.md) are licensed under [CC BY-NC-SA 4.0](backend/src/RunCoach.Api/Prompts/LICENSE).
 
 To use local hooks, run `npm ci` then `npx lefthook install` at the root. The OpenTelemetry configuration check also needs Python 3 and PyYAML. Use a separate virtual environment for Python dependencies.
 
