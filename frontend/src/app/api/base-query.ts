@@ -3,6 +3,7 @@ import {
   type BaseQueryFn,
   type FetchArgs,
   type FetchBaseQueryError,
+  type FetchBaseQueryMeta,
 } from '@reduxjs/toolkit/query/react'
 import { loggedOut } from '~/modules/auth/store/auth.slice'
 
@@ -55,7 +56,9 @@ export const rawBaseQuery = fetchBaseQuery({
 export const baseQueryWith401Handler: BaseQueryFn<
   string | FetchArgs,
   unknown,
-  FetchBaseQueryError
+  FetchBaseQueryError,
+  object,
+  FetchBaseQueryMeta
 > = async (args, api, extraOptions) => {
   // Lazy antiforgery seed: the app-boot `GET /xsrf` (`useAuthBootstrap`) is
   // fire-and-forget, so a fast first submit can reach the server before the

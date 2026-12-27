@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { apiSlice } from '~/api/api-slice'
 import { authApi, useLogoutMutation } from '~/api/auth.api'
@@ -101,6 +101,22 @@ export const useAuthBootstrap = (): void => {
       cancelled = true
     }
   }, [dispatch])
+}
+
+// A 401 ends the session without a sign-out. Drop the cached data then too, so
+// the next runner to sign in on this tab never sees the last one's. Acting only
+// when a session ends leaves a failed login request alone.
+export const useClearCacheOnSessionEnd = (): void => {
+  const dispatch = useDispatch<AppDispatch>()
+  const { status } = useAuth()
+  const previousStatus = useRef(status)
+
+  useEffect(() => {
+    if (previousStatus.current === 'authenticated' && status === 'unauthenticated') {
+      dispatch(apiSlice.util.resetApiState())
+    }
+    previousStatus.current = status
+  }, [dispatch, status])
 }
 
 // Cross-tab logout listener. When tab A

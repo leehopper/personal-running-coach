@@ -16,7 +16,7 @@ mkcert -cert-file .cert/cert.pem -key-file .cert/key.pem localhost 127.0.0.1 ::1
 
 ## Running the frontend
 
-Run `npm ci` in `frontend/`. Use `npm run dev` for the local server. Run `npm run build`, `npx vitest run`, `npx eslint .` and `npx prettier --check .` before submitting changes. With the API running, install Chromium with `npx playwright install chromium` and run `npm run e2e`.
+Run `npm ci` in `frontend/`. Use `npm run dev` for the local server. Run `npm run build`, `npx vitest run`, `npx eslint .` and `npx prettier --check .` before submitting changes. With the API running, install Chromium with `npx playwright install chromium` and run `npm run e2e`. Without an Anthropic key, start the API with `Anthropic__ApiKey=placeholder`: the browser tests stub every AI reply. CI runs them the same way.
 
 ## API changes
 
