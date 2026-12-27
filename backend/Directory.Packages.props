@@ -65,8 +65,8 @@
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- Configuration (eval tests) -->
     <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.1" />
     <!-- AI Evaluation -->
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="11.1.0" />
