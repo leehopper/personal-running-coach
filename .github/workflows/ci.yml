@@ -28,10 +28,14 @@ jobs:
             backend:
               - 'backend/**'
               - 'global.json'
+              - 'dotnet-tools.json'
+              - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - '.github/workflows/ci.yml'
             infra:
               - 'infra/otel/**'
+              - '.github/workflows/ci.yml'
 
   backend:
     name: Backend (build + test)
@@ -101,6 +105,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install
         run: npm ci
+        working-directory: frontend
+      - name: Lint
+        run: npx eslint .
+        working-directory: frontend
+      - name: Check formatting
+        run: npx prettier --check .
         working-directory: frontend
       - name: Check contrast
         run: npm run check-contrast
@@ -193,9 +203,10 @@ jobs:
   gate:
     name: CI Gate
     runs-on: ubuntu-latest
-    needs: [backend, frontend, codegen-drift, security, infra-validate]
+    needs: [changes, backend, frontend, codegen-drift, security, infra-validate]
     if: always()
     env:
+      CHANGES_RESULT: ${{ needs.changes.result }}
       BACKEND_RESULT: ${{ needs.backend.result }}
       FRONTEND_RESULT: ${{ needs.frontend.result }}
       CODEGEN_DRIFT_RESULT: ${{ needs.codegen-drift.result }}
@@ -204,7 +215,7 @@ jobs:
     steps:
       - name: Check results
         run: |
-          if [[ "$BACKEND_RESULT" =~ ^(failure|cancelled)$ || "$FRONTEND_RESULT" =~ ^(failure|cancelled)$ || "$CODEGEN_DRIFT_RESULT" =~ ^(failure|cancelled)$ || "$SECURITY_RESULT" =~ ^(failure|cancelled)$ || "$INFRA_VALIDATE_RESULT" =~ ^(failure|cancelled)$ ]]; then
+          if [[ "$CHANGES_RESULT" != success || "$BACKEND_RESULT" =~ ^(failure|cancelled)$ || "$FRONTEND_RESULT" =~ ^(failure|cancelled)$ || "$CODEGEN_DRIFT_RESULT" =~ ^(failure|cancelled)$ || "$SECURITY_RESULT" =~ ^(failure|cancelled)$ || "$INFRA_VALIDATE_RESULT" =~ ^(failure|cancelled)$ ]]; then
             echo "One or more required jobs failed or were cancelled"
             exit 1
           fi

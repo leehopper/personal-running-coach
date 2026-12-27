@@ -73,8 +73,7 @@ public sealed class StubPlanGenerationService : IPlanGenerationService
     /// for the given plan + user + goal + previous-plan-id tuple. Single
     /// source of truth for the seven-event payload across the production
     /// stub here, the regenerate integration tests, and the projection
-    /// integration tests, keeps SonarCloud's duplicated-lines detector
-    /// from flagging three near-identical copies of the same fixture array.
+    /// integration tests, so there are not three copies of the same array.
     /// </summary>
     internal static PlanEventSequence BuildCanonicalSequence(
         Guid planId,
