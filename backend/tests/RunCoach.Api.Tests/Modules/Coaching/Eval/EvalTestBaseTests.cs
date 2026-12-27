@@ -12,56 +12,42 @@ namespace RunCoach.Api.Tests.Modules.Coaching.Eval;
 public sealed class EvalTestBaseTests
 {
     [Theory]
-    [InlineData("Record", EvalCacheMode.Record)]
-    [InlineData("record", EvalCacheMode.Record)]
-    [InlineData("RECORD", EvalCacheMode.Record)]
-    [InlineData("Replay", EvalCacheMode.Replay)]
-    [InlineData("replay", EvalCacheMode.Replay)]
-    [InlineData("REPLAY", EvalCacheMode.Replay)]
-    [InlineData("Auto", EvalCacheMode.Auto)]
-    [InlineData("auto", EvalCacheMode.Auto)]
-    [InlineData("AUTO", EvalCacheMode.Auto)]
-    public void ParseCacheMode_ValidValues_ParsesCaseInsensitively(string envValue, EvalCacheMode expected)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Replay")]
+    [InlineData("replay")]
+    public void ResolveCacheMode_NotRecord_ReplaysEvenWithApiKey(string? value)
     {
-        EvalTestBase.ParseCacheMode(envValue).Should().Be(expected);
+        EvalTestBase.ResolveCacheMode(value, hasApiKey: true).Should().Be(EvalCacheMode.Replay);
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("  ")]
-    [InlineData("invalid")]
-    [InlineData("Recording")]
-    public void ParseCacheMode_InvalidOrEmpty_DefaultsToAuto(string? envValue)
+    [InlineData("Record")]
+    [InlineData("record")]
+    [InlineData(" RECORD ")]
+    public void ResolveCacheMode_ExplicitRecordWithApiKey_ReturnsRecord(string value)
     {
-        EvalTestBase.ParseCacheMode(envValue).Should().Be(EvalCacheMode.Auto);
+        EvalTestBase.ResolveCacheMode(value, hasApiKey: true).Should().Be(EvalCacheMode.Record);
     }
 
     [Fact]
-    public void ResolveEffectiveMode_AutoWithApiKey_ReturnsRecord()
+    public void ResolveCacheMode_RecordWithoutApiKey_Throws()
     {
-        EvalTestBase.ResolveEffectiveMode(EvalCacheMode.Auto, hasApiKey: true)
-            .Should().Be(EvalCacheMode.Record);
+        var act = () => EvalTestBase.ResolveCacheMode("Record", hasApiKey: false);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*requires a valid Anthropic API key*");
     }
 
-    [Fact]
-    public void ResolveEffectiveMode_AutoWithoutApiKey_ReturnsReplay()
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("Recrod")]
+    [InlineData("1")]
+    public void ResolveCacheMode_UnknownValue_Throws(string value)
     {
-        EvalTestBase.ResolveEffectiveMode(EvalCacheMode.Auto, hasApiKey: false)
-            .Should().Be(EvalCacheMode.Replay);
-    }
+        var act = () => EvalTestBase.ResolveCacheMode(value, hasApiKey: true);
 
-    [Fact]
-    public void ResolveEffectiveMode_ExplicitRecord_IgnoresApiKeyStatus()
-    {
-        EvalTestBase.ResolveEffectiveMode(EvalCacheMode.Record, hasApiKey: false)
-            .Should().Be(EvalCacheMode.Record);
-    }
-
-    [Fact]
-    public void ResolveEffectiveMode_ExplicitReplay_IgnoresApiKeyStatus()
-    {
-        EvalTestBase.ResolveEffectiveMode(EvalCacheMode.Replay, hasApiKey: true)
-            .Should().Be(EvalCacheMode.Replay);
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*Unknown EVAL_CACHE_MODE '{value}'*");
     }
 
     [Fact]
@@ -77,15 +63,6 @@ public sealed class EvalTestBaseTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Cache miss for 'sonnet' client*")
             .WithMessage("*EVAL_CACHE_MODE=Record*");
-    }
-
-    [Fact]
-    public void ResolveEffectiveMode_RecordWithoutKey_StillReturnsRecord()
-    {
-        // Record mode is explicit, ResolveEffectiveMode should return Record
-        // even without API key. The constructor handles the fail-fast.
-        EvalTestBase.ResolveEffectiveMode(EvalCacheMode.Record, hasApiKey: false)
-            .Should().Be(EvalCacheMode.Record);
     }
 
     [Fact]
