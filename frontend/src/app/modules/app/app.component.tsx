@@ -60,7 +60,7 @@ const isErrorStatus = (error: unknown, expected: number): boolean => {
  *                                        Navigate to `/`.
  *
  * Loading state: render a tiny role="status" placeholder so the route
- * does not flash the wrong page before the state lands. A 404 means "no
+ * does not flash the wrong page before the first answer lands. A 404 means "no
  * stream yet", by definition incomplete, so the home guard redirects to
  * `/onboarding` while the onboarding guard renders its children.
  *
@@ -77,8 +77,12 @@ export const OnboardingRedirectGuard = ({
 }: OnboardingRedirectGuardProps): ReactElement => {
   const { data, isLoading, isError, error, refetch } = useGetOnboardingStateQuery(undefined)
   const heightClass = fullScreen ? 'min-h-screen' : 'min-h-full'
+  // The 404 stays on the cache entry while it refetches, but `isLoading` turns
+  // true again because there is still no data. `OnboardingPage` reads the same
+  // query, so unmounting it here would refetch on every remount, forever.
+  const isNotStarted = isErrorStatus(error, 404)
 
-  if (isLoading) {
+  if (isLoading && !isNotStarted) {
     return (
       <div
         role="status"
@@ -92,8 +96,7 @@ export const OnboardingRedirectGuard = ({
 
   // 404 = no stream yet = onboarding is incomplete by definition.
   const isComplete = data?.isComplete ?? false
-  const treatAs404 = isError && isErrorStatus(error, 404)
-  const hasFatalError = isError && !treatAs404
+  const hasFatalError = isError && !isNotStarted
 
   if (hasFatalError) {
     return (
@@ -122,8 +125,7 @@ export const OnboardingRedirectGuard = ({
     return <Navigate to={redirectTo} replace />
   }
   // A missing onboarding record and an incomplete form both lead to onboarding.
-  const shouldRedirectToOnboarding = !expectComplete && (!isComplete || treatAs404)
-  if (shouldRedirectToOnboarding) {
+  if (!expectComplete && !isComplete) {
     return <Navigate to={redirectTo} replace />
   }
 

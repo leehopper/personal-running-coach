@@ -167,7 +167,9 @@ export const OnboardingPage = (): ReactElement => {
     }
   }
 
-  const stateIs404 = stateIsError && isErrorStatus(stateError, 404)
+  // A 404 stays on the cache entry while it refetches, so keep the form mounted
+  // then: `isLoading` turns true again and a remount would drop typed answers.
+  const stateIs404 = isErrorStatus(stateError, 404)
   const stateFatalError = stateIsError && !stateIs404
 
   // 404 -> no stream yet -> a fresh, blank form; 200 -> hydrate the resumed answers.
@@ -193,7 +195,7 @@ export const OnboardingPage = (): ReactElement => {
         unitsError={unitsError}
         stateFatalError={stateFatalError}
         isResolved={isResolved}
-        stateLoading={stateLoading}
+        stateLoading={stateLoading && !stateIs404}
         refetchUnits={refetchUnits}
         refetchState={() => {
           void refetchState()
