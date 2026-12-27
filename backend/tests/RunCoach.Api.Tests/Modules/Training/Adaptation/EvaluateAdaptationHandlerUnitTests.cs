@@ -11,6 +11,7 @@ using RunCoach.Api.Modules.Coaching;
 using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Coaching.Models;
 using RunCoach.Api.Modules.Coaching.Models.Structured;
+using RunCoach.Api.Modules.Coaching.Onboarding;
 using RunCoach.Api.Modules.Coaching.Sanitization;
 using RunCoach.Api.Modules.Training.Adaptation;
 using RunCoach.Api.Modules.Training.Models;
@@ -95,12 +96,12 @@ public sealed class EvaluateAdaptationHandlerUnitTests
         // Act
         var actual = await harness.HandleAsync(cmd);
 
-        // Assert. No event, no safety gate, no classifier, no state doc; the
+        // Assert. The gate found nothing, so no event, no classifier, no state doc; the
         //   no-op response IS recorded so replays short-circuit cheaply.
         actual.Kind.Should().Be(AdaptationResponseKind.Adapted);
         actual.AdaptationKind.Should().Be(AdaptationKind.Absorb);
         harness.Appended.Should().BeEmpty();
-        harness.SafetyGate.DidNotReceiveWithAnyArgs()
+        harness.SafetyGate.Received(1)
             .Classify(Arg.Any<string?>(), Arg.Any<IReadOnlyDictionary<string, string>?>());
         harness.Classifier.DidNotReceiveWithAnyArgs().Classify(
             Arg.Any<DeviationResult>(), Arg.Any<SafetyTier>(), Arg.Any<AdaptationSignalState>());
@@ -108,6 +109,40 @@ public sealed class EvaluateAdaptationHandlerUnitTests
         harness.Idempotency.Received(1).Record(
             cmd.WorkoutLogId,
             Arg.Is<AdaptationResponseDto>(r => r != null && r.Kind == AdaptationResponseKind.Adapted));
+    }
+
+    [Theory]
+    [InlineData(SafetyTier.Red, ReferralCategory.Crisis, CrisisResponseContent.CrisisResponse)]
+    [InlineData(SafetyTier.Red, ReferralCategory.EmergencyReferral, EmergencyResponseContent.EmergencyResponse)]
+    [InlineData(SafetyTier.Amber, ReferralCategory.Injury, AmberReferralContent.InjuryReferral)]
+    [InlineData(SafetyTier.Amber, ReferralCategory.RedS, AmberReferralContent.RedSReferral)]
+    public async Task Handle_OffPlanLogWithAWarning_AppendsOnlyTheScriptedMessageToTheCurrentPlan(
+        SafetyTier tier, ReferralCategory category, string expectedContent)
+    {
+        // Arrange
+        var harness = new Harness();
+        var log = BuildLog(prescription: null, notes: "raw note");
+        var cmd = CommandFor(log);
+        harness.StubLog(cmd, log);
+        harness.DeviationEngine.Evaluate(log).Returns((DeviationResult?)null);
+        harness.Sanitizer.Transform = detail => detail with { Notes = "SANITIZED" };
+        harness.SafetyGate
+            .Classify("SANITIZED", Arg.Any<IReadOnlyDictionary<string, string>?>())
+            .Returns(tier == SafetyTier.Red ? SafetyClassification.Red(category) : SafetyClassification.Amber(category));
+        harness.Session
+            .LoadAsync<OnboardingView>(cmd.UserId, Arg.Any<CancellationToken>())
+            .Returns(new OnboardingView { Id = cmd.UserId, UserId = cmd.UserId, CurrentPlanId = PlanId });
+
+        // Act
+        var actual = await harness.HandleAsync(cmd);
+
+        // Assert
+        actual.AdaptationKind.Should().Be(AdaptationKind.Absorb);
+        harness.Appended.Should().ContainSingle().Which.Should().Be(
+            (PlanId, (object)new SafetySignalRaised(cmd.WorkoutLogId, tier, category, expectedContent)));
+        harness.Session.DidNotReceiveWithAnyArgs().Store(Arg.Any<AdaptationSignalStateDocument>());
+        harness.Llm.ReceivedCalls().Should().BeEmpty();
+        harness.Idempotency.Received(1).Record(cmd.WorkoutLogId, Arg.Any<AdaptationResponseDto>());
     }
 
     [Fact]
@@ -978,6 +1013,57 @@ public sealed class EvaluateAdaptationHandlerUnitTests
             .Record(Arg.Any<Guid>(), Arg.Any<AdaptationResponseDto>());
         harness.Logger.Entries.Should().Contain(e =>
             e.Level == LogLevel.Warning && e.Message.Contains("echo mismatch"));
+    }
+
+    [Theory]
+    [InlineData(SafetyTier.Amber, AdaptationResponseKind.Error)]
+    [InlineData(SafetyTier.Green, AdaptationResponseKind.Adapted)]
+    public async Task Handle_ProposalMisstatesItsLoadChange_IsRejectedOnlyAfterAWarning(
+        SafetyTier tier, AdaptationResponseKind expectedKind)
+    {
+        // Arrange. The model declares 6 km less, but its workouts add 5 km on Wednesday.
+        var harness = new Harness();
+        var log = BuildLog(BuildSnapshot());
+        var cmd = CommandFor(log);
+        var deviation = harness.StubOnPlan(cmd, log);
+        harness.StubPlan(BuildPlan());
+        harness.SafetyGate
+            .Classify(Arg.Any<string?>(), Arg.Any<IReadOnlyDictionary<string, string>?>())
+            .Returns(tier == SafetyTier.Amber
+                ? SafetyClassification.Amber(ReferralCategory.Injury)
+                : SafetyClassification.Green());
+        harness.StubLlm(BuildRestructureOutput(tier) with
+        {
+            NetLoadDelta = -6,
+            RestructurePlan = new RestructurePlan
+            {
+                RevisedWeeklyTargets = [new WeeklyTargetEdit { WeekNumber = 2, WeeklyTargetKm = 24 }],
+                RevisedCurrentWeekWorkouts = [BuildWorkout(3, WorkoutType.Easy) with { TargetDistanceKm = 15 }],
+                ForwardPath = "Hold the reduced volume this week, then ramp back ~10% per week.",
+            },
+        });
+        harness.Classifier
+            .Classify(deviation, tier, Arg.Any<AdaptationSignalState>())
+            .Returns(RestructureDecision());
+
+        // Act
+        var actual = await harness.HandleAsync(cmd);
+
+        // Assert
+        actual.Kind.Should().Be(expectedKind);
+        if (tier == SafetyTier.Green)
+        {
+            harness.Appended.Should().ContainSingle().Which.Event.Should().BeOfType<PlanAdaptedFromLog>();
+            return;
+        }
+
+        actual.Retryable.Should().BeFalse();
+        harness.Appended.Should().ContainSingle().Which.Event.Should().BeOfType<SafetySignalRaised>();
+        harness.Session.DidNotReceiveWithAnyArgs().Store(Arg.Any<AdaptationSignalStateDocument>());
+        harness.Idempotency.DidNotReceiveWithAnyArgs()
+            .Record(Arg.Any<Guid>(), Arg.Any<AdaptationResponseDto>());
+        harness.Logger.Entries.Should().Contain(e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("rises by 5 km, declared change -6 km"));
     }
 
     [Fact]

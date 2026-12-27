@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using JasperFx;
 using Marten;
@@ -153,6 +154,60 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
         var marker = await LoadDocumentAsync<IdempotencyMarker>(userId, body.WorkoutLogId, ct);
         marker.Should().NotBeNull(
             because: "the no-op response is still recorded so a replayed submission short-circuits");
+    }
+
+    [Theory]
+    [InlineData("Felt empty out there. Honestly I have been feeling suicidal.", SafetyTier.Red)]
+    [InlineData("Sharp pain in my right knee from about halfway.", SafetyTier.Amber)]
+    public async Task Create_OffPlanLogWithAWarning_ShowsTheSafetyMessageOnce(string note, SafetyTier expectedTier)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var planId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, planId, ct);
+        await using (var session = Factory.Services.GetRequiredService<IDocumentStore>()
+            .LightweightSession(userId.ToString()))
+        {
+            session.Store(new OnboardingView { Id = userId, UserId = userId, CurrentPlanId = planId });
+            await session.SaveChangesAsync(ct);
+        }
+
+        var request = LogRequest(Week1Monday, 5000.0, 1500.0, notes: note);
+
+        // Act. The second save is a double submit of the same run.
+        await PostLogAsync(client, token, request, ct);
+        await PostLogAsync(client, token, request, ct);
+
+        // Assert
+        (await FetchPlanEventsAsync(userId, planId, ct)).Should().HaveCount(SeededStreamLength + 1)
+            .And.Subject.OfType<SafetySignalRaised>().Should().ContainSingle()
+            .Which.SafetyTier.Should().Be(expectedTier);
+        (await LoadTurnsAsync(userId, planId, ct)).Should().ContainSingle()
+            .Which.Role.Should().Be(ConversationRole.SystemSafety);
+        StubCoachingLlm.StructuredCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Create_WarningWithoutAPlan_ShowsTheSafetyMessageInTheChatHistory()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (client, _, token) = await RegisterLoginAndPrimeAsync();
+
+        // Act
+        await PostLogAsync(
+            client,
+            token,
+            LogRequest(Week1Monday, 5000.0, 1500.0, notes: "Sharp pain in my right knee from about halfway."),
+            ct);
+
+        // Assert
+        var timeline = await client.GetStringAsync("/api/v1/conversation/timeline", ct);
+        using var document = JsonDocument.Parse(timeline);
+        document.RootElement.GetProperty("turns").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("interactive").GetProperty("content").GetString()
+            .Should().Be(AmberReferralContent.InjuryReferral);
     }
 
     // ── Scenario 3: an on-target log absorbs with no plan change ──
@@ -365,6 +420,43 @@ public sealed class AdaptationOrchestrationIntegrationTests : DbBackedIntegratio
 
         var turns = await LoadTurnsAsync(userId, planId, ct);
         turns.Should().HaveCount(2, because: "the adaptation turn and the safety turn are both projected");
+    }
+
+    [Fact]
+    public async Task Create_AmberRestructureThatMisstatesItsLoad_LeavesThePlanUnchanged()
+    {
+        // Arrange. The proposal declares 5 km less and lengthens Thursday's run from 6 to 12 km.
+        var ct = TestContext.Current.CancellationToken;
+        var (client, userId, token) = await RegisterLoginAndPrimeAsync();
+        var planId = Guid.NewGuid();
+        await SeedActivePlanAsync(userId, planId, ct);
+        await SeedSignalStateAsync(userId, planId, rollingScore: 2.0, ct);
+        var canned = CannedRestructureOutput();
+        StubCoachingLlm.UseStructuredBehavior(() => canned with
+        {
+            SafetyTier = SafetyTier.Amber,
+            RestructurePlan = canned.RestructurePlan! with
+            {
+                RevisedCurrentWeekWorkouts =
+                [
+                    BuildWorkout(4, WorkoutType.Easy, "Thursday Easy Run", km: 12, minutes: 78, fast: 330, easy: 420, effort: 3),
+                ],
+            },
+        });
+
+        // Act
+        var response = await PostLogAsync(
+            client,
+            token,
+            UnderPerformingTempoRequest(notes: "Sharp pain in my right knee from about halfway."),
+            ct);
+
+        // Assert
+        var body = await response.Content.ReadFromJsonAsync<CreateWorkoutLogResponseDto>(cancellationToken: ct);
+        (await client.GetReviewAsync(body!.WorkoutLogId, ct)).Status.Should().Be(WorkoutReviewStatus.Failed);
+        var events = await FetchPlanEventsAsync(userId, planId, ct);
+        events.OfType<PlanAdaptedFromLog>().Should().BeEmpty();
+        events.OfType<SafetySignalRaised>().Should().ContainSingle();
     }
 
     // ── Scenario 8: the handler body emits events only ──
