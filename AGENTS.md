@@ -2,7 +2,7 @@
 
 Read [the architecture](docs/architecture.md) and the [contribution guide](CONTRIBUTING.md). Read [the API guide](backend/AGENTS.md) or [the web guide](frontend/AGENTS.md) before changing files in that folder.
 
-The pinned issue [Start here](https://github.com/leehopper/personal-running-coach/issues/38) lists the work in order and how it moves. The first open item is next. Leave unfinished work in a draft pull request that says what works, what is left and the next step.
+The pinned issue [Start here](https://github.com/leehopper/personal-running-coach/issues/1) lists the work in order and how it moves. The first open item is next. Leave unfinished work in a draft pull request that says what works, what is left and the next step.
 
 - Keep pace, units, load, scheduling rules and safety checks deterministic. Treat model output as a proposal.
 - Keep runner text out of system instructions, logs and traces. Use the existing sanitizers.
