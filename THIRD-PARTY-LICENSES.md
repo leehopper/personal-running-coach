@@ -12,7 +12,7 @@ OFL recommends (not strictly required) for bundled fonts.
 - **Copyright:** © 2017 The Barlow Project Authors
 - **License:** SIL Open Font License, Version 1.1 (OFL-1.1)
 - **Upstream:** https://github.com/jpt/barlow
-- **npm packages:** `@fontsource/barlow@5.2.8`, `@fontsource/barlow-condensed@5.2.8`
+- **npm packages:** `@fontsource/barlow`, `@fontsource/barlow-condensed`
   (Barlow and Barlow Condensed are independently-published families from the same
   upstream project; both carry the same copyright notice.)
 
@@ -21,7 +21,7 @@ OFL recommends (not strictly required) for bundled fonts.
 - **Copyright:** © 2017 IBM Corp. with Reserved Font Name "Plex"
 - **License:** SIL Open Font License, Version 1.1 (OFL-1.1)
 - **Upstream:** https://github.com/IBM/plex
-- **npm package:** `@fontsource/ibm-plex-mono@5.2.7`
+- **npm package:** `@fontsource/ibm-plex-mono`
 
 ## Compliance notes
 

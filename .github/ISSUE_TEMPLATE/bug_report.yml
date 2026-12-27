@@ -1,0 +1,28 @@
+name: Bug report
+description: Report something that does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: The README lists [what is not finished yet](https://github.com/leehopper/personal-running-coach#status).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: This is public. Leave out your own health details and training data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include any error text. Remove keys, tokens and personal details.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Commit, browser, operating system, .NET SDK and Node
+    validations:
+      required: true
