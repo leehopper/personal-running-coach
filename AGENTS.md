@@ -1,6 +1,6 @@
 # Working in RunCoach
 
-Read [the architecture](docs/architecture.md) and the [contribution guide](CONTRIBUTING.md). Use the module guides for backend and frontend conventions.
+Read [the architecture](docs/architecture.md) and the [contribution guide](CONTRIBUTING.md). Read [the API guide](backend/AGENTS.md) or [the web guide](frontend/AGENTS.md) before changing files in that folder.
 
 - Keep pace, units, load, scheduling rules and safety checks deterministic. Treat model output as a proposal.
 - Keep runner text out of system instructions, logs and traces. Use the existing sanitizers.
@@ -9,3 +9,5 @@ Read [the architecture](docs/architecture.md) and the [contribution guide](CONTR
 - Use Replay for eval tests. Live recording requires an intentional change and a separate API key.
 
 Keep local environment files, credentials and signing keys out of logs, prompts and commits. Use placeholder values in examples.
+
+Keep agent guidance in these `AGENTS.md` files. Claude Code reads them from version 2.1.281. By default it stops if it finds a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working folder or one above.
