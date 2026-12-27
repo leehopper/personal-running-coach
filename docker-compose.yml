@@ -26,16 +26,6 @@ services:
       postgres:
         condition: service_healthy
 
-  redis:
-    image: redis:7
-    ports:
-      - "127.0.0.1:6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   aspire-dashboard:
     image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
     ports:
@@ -56,14 +46,11 @@ services:
       ASPNETCORE_Kestrel__Certificates__Default__Path: /https/aspnetapp.pfx
       ASPNETCORE_Kestrel__Certificates__Default__Password: ${ASPNETCORE_HTTPS_PASSWORD:?set ASPNETCORE_HTTPS_PASSWORD in .env}
       ConnectionStrings__runcoach: "Host=postgres;Port=5432;Database=runcoach;Username=runcoach;Password=runcoach_dev"
-      ConnectionStrings__Redis: "redis:6379"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
     volumes:
       - ~/.aspnet/https:/https:ro
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-kf", "https://localhost:5001/health"]

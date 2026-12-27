@@ -28,7 +28,6 @@ jobs:
             Python-2.0, PSF-2.0, Artistic-2.0, MPL-2.0, WTFPL,
             PostgreSQL
           allow-dependencies-licenses: >-
-            pkg:githubactions/SonarSource/sonarqube-scan-action,
             pkg:nuget/SonarAnalyzer.CSharp,
             pkg:npm/runcoach-frontend
           comment-summary-in-pr: always

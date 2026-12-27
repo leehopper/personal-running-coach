@@ -362,7 +362,7 @@ public sealed class IdempotencySweeperIntegrationTests(RunCoachAppFactory factor
             // Yield real wall-clock so the BackgroundService thread reaches
             // the `await Task.Delay` and registers its timer with the
             // FakeTimeProvider. 200 ms is generous for the catch-handler tail
-            // even under coverlet's instrumented overhead in the SonarQube job.
+            // even under coverlet's instrumented overhead.
             await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
 
             // Advance past SweepInterval to trigger a second iteration, which
