@@ -130,7 +130,7 @@ public interface IContextAssembler
     /// spotlight-wrapped via sanitizer (this assembler is the single
     /// sanitization owner), alongside today's date for relative-date resolution.
     /// </summary>
-    /// <param name="today">The runner's app-local calendar date, for resolving relative dates in the message.</param>
+    /// <param name="today">The runner's local calendar date, for resolving relative dates in the message.</param>
     /// <param name="userMessage">The runner's RAW chat message; sanitized inside the assembler.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The composed classifier prompt, system + user + sanitization audit trail.</returns>
@@ -144,6 +144,7 @@ public interface IContextAssembler
     /// conversation history. The assembler sanitizes and wraps the current message
     /// and recent workout notes before inserting them into the prompt.
     /// </summary>
+    /// <param name="today">The runner's local calendar date, so "today" and "tomorrow" point at the right workout.</param>
     /// <param name="plan">The current plan projection, or null when the runner has no active plan.</param>
     /// <param name="recentLogs">Recent logged workouts in any order, passed RAW; the assembler sorts newest-first and sanitizes before rendering.</param>
     /// <param name="recentTurns">Recent non-errored interactive turns, oldest-first, for dialogue continuity.</param>
@@ -151,6 +152,7 @@ public interface IContextAssembler
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The composed conversation prompt, system + grounded user message + sanitization audit trail.</returns>
     Task<ConversationPromptComposition> ComposeForConversationAsync(
+        DateOnly today,
         PlanProjectionDto? plan,
         IReadOnlyList<LoggedWorkoutDetail> recentLogs,
         IReadOnlyList<ConversationContextTurn> recentTurns,

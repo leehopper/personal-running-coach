@@ -6,6 +6,7 @@ import { useGetWorkoutLogHistoryInfiniteQuery } from '~/api/workout-log.api'
 // already import from each other elsewhere in the app, neither one is a
 // one-way dependency root, so this direction is not a layering violation.
 import { CoachDigest } from '~/modules/coaching/components/coach-digest.component'
+import { useToday } from '~/modules/common/hooks/use-today.hooks'
 import {
   computePhaseRanges,
   findNextWorkoutAfter,
@@ -30,7 +31,6 @@ import {
   resolveCurrentWeek,
   usePlan,
 } from '~/modules/plan/hooks/use-plan.hooks'
-import { useToday } from '~/modules/plan/hooks/use-today.hooks'
 import type {
   MesoDaySlotDto,
   MicroWorkoutCardDto,

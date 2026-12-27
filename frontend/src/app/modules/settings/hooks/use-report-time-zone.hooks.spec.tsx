@@ -70,7 +70,7 @@ describe('useReportTimeZone', () => {
     clearXsrfCookie()
   })
 
-  it('waits for sign-in, then reports the device zone once', async () => {
+  it('waits for sign-in, then reports the device zone', async () => {
     renderReporter()
     expect(fetchMock).not.toHaveBeenCalled()
 
@@ -80,7 +80,6 @@ describe('useReportTimeZone', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
-    returnToApp()
 
     expect(await bodies()).toEqual([{ timeZone: 'Pacific/Auckland' }])
   })
@@ -94,6 +93,17 @@ describe('useReportTimeZone', () => {
 
     await waitFor(async () => {
       expect(await bodies()).toEqual([{ timeZone: 'Pacific/Auckland' }, { timeZone: 'Asia/Tokyo' }])
+    })
+  })
+
+  it('reports the same zone again on return, in case another device replaced it', async () => {
+    store.dispatch(signInAs('runner-a'))
+    renderReporter()
+
+    returnToApp()
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -113,18 +123,20 @@ describe('useReportTimeZone', () => {
     })
   })
 
-  it('retries a failed report on the next return to the app', async () => {
-    status = 500
-    store.dispatch(signInAs('runner-a'))
-    renderReporter()
-    await waitFor(() => {
+  it('retries a failed report without waiting for the runner to leave and return', async () => {
+    vi.useFakeTimers()
+    try {
+      status = 500
+      store.dispatch(signInAs('runner-a'))
+      renderReporter()
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
       expect(fetchMock).toHaveBeenCalledTimes(1)
-    })
 
-    status = 204
-    await waitFor(() => {
-      returnToApp()
+      status = 204
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
       expect(fetchMock).toHaveBeenCalledTimes(2)
-    })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

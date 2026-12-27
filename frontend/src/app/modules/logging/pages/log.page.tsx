@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PreferredUnits, type StructuredLogDraft } from '~/api/generated'
 import { useCreateWorkoutLogMutation } from '~/api/workout-log.api'
 import { reportClientError } from '~/error-boundary/report-client-error'
+import { useToday } from '~/modules/common/hooks/use-today.hooks'
 import { distanceUnitLabel, formatDistanceMeters } from '~/modules/common/utils/unit-format.helpers'
 import { LogForm } from '~/modules/logging/components/log-form.component'
 import { draftToWorkoutLogFormFields } from '~/modules/logging/draft-to-form.helpers'
@@ -65,6 +66,16 @@ const WorkoutLogFormView = ({ units, editDraft }: WorkoutLogFormViewProps) => {
     shouldUnregister: false,
     defaultValues,
   })
+
+  // An untouched form left open overnight moves on to the new day. Once the runner has
+  // started filling it in, the date stays put: they may be logging a run from before midnight.
+  const today = useToday()
+  const { isDirty } = form.formState
+  useEffect(() => {
+    if (editDraft !== null || isDirty) return
+    const fresh = makeDefaultWorkoutLogFormFields(today)
+    if (form.getValues('occurredOn') !== fresh.occurredOn) form.reset(fresh)
+  }, [editDraft, form, isDirty, today])
 
   // `mode: 'onChange'` leaves `isValid` false until the first validation pass, so
   // a pre-filled Edit form needs an explicit trigger to enable Save without the

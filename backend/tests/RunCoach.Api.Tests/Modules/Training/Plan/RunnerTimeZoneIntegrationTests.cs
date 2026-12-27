@@ -92,7 +92,7 @@ public sealed class RunnerTimeZoneIntegrationTests(RunCoachAppFactory factory)
         DateOnly.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Onboards a runner and returns their "today" as the coach chat sees it, the first day of
+    /// Onboards a runner, regenerates their plan and returns their "today" as the coach chat sees it, the first day of
     /// their plan, and the weekday of the planned workout that a run logged today matches.
     /// </summary>
     private static async Task<(DateOnly Today, DateOnly PlanStart, int? MatchedDay)> OnboardAsync(
@@ -109,15 +109,30 @@ public sealed class RunnerTimeZoneIntegrationTests(RunCoachAppFactory factory)
 
         var outputs = new Queue<object>([BuildMacro(), .. Enumerable.Range(1, 4).Select(BuildMeso), BuildMicro()]);
         StubCoachingLlm.UseStructuredBehavior(outputs.Dequeue);
-        var result = await provider.GetRequiredService<IMessageBus>()
+        var onboarded = await provider.GetRequiredService<IMessageBus>()
             .InvokeForTenantAsync<SubmitStructuredAnswersResult>(user.Id.ToString(), BuildAnswers(user.Id), ct);
+        var onboardingStart = await LoadPlanStartAsync(services, user.Id, onboarded.PlanId!.Value, ct);
 
-        await using var session = provider.GetRequiredService<IDocumentStore>().LightweightSession(user.Id.ToString());
-        var plan = await session.LoadAsync<PlanProjectionDto>(result.PlanId!.Value, ct);
+        outputs = new Queue<object>([BuildMacro(), .. Enumerable.Range(1, 4).Select(BuildMeso), BuildMicro()]);
+        StubCoachingLlm.UseStructuredBehavior(outputs.Dequeue);
+        var regenerated = await provider.GetRequiredService<IMessageBus>()
+            .InvokeForTenantAsync<RegeneratePlanResponse>(
+                user.Id.ToString(), new RegeneratePlanCommand(user.Id, Intent: null, Guid.NewGuid()), ct);
+        var regeneratedStart = await LoadPlanStartAsync(services, user.Id, regenerated.PlanId, ct);
+        regeneratedStart.Should().Be(onboardingStart, because: "both plans were made on the same day");
+
         var today = await provider.GetRequiredService<IConversationContextLoader>().GetTodayAsync(user.Id, ct);
         var match = await provider.GetRequiredService<IWorkoutLogService>()
             .ResolveCandidatePrescriptionAsync(user.Id, today, ct);
-        return (today, plan!.PlanStartDate, match?.DayOfWeek);
+        return (today, regeneratedStart, match?.DayOfWeek);
+    }
+
+    private static async Task<DateOnly> LoadPlanStartAsync(
+        IServiceProvider services, Guid userId, Guid planId, CancellationToken ct)
+    {
+        await using var session = services.GetRequiredService<IDocumentStore>().LightweightSession(userId.ToString());
+        var plan = await session.LoadAsync<PlanProjectionDto>(planId, ct);
+        return plan!.PlanStartDate;
     }
 
     private static SubmitStructuredAnswers BuildAnswers(Guid userId) => new(

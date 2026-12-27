@@ -381,6 +381,7 @@ public sealed partial class ContextAssembler : IContextAssembler
 
     /// <inheritdoc />
     public async Task<ConversationPromptComposition> ComposeForConversationAsync(
+        DateOnly today,
         PlanProjectionDto? plan,
         IReadOnlyList<LoggedWorkoutDetail> recentLogs,
         IReadOnlyList<ConversationContextTurn> recentTurns,
@@ -406,8 +407,9 @@ public sealed partial class ContextAssembler : IContextAssembler
         var template = await _promptStore.GetPromptAsync(CoachingPromptId, activeVersion, ct).ConfigureAwait(false);
         var systemPrompt = template.StaticSystemPrompt.TrimEnd();
 
-        // Use the plan and recent logs to describe progress.
-        var planContext = plan is null ? "No active plan." : BuildAdaptationPlanContext(plan);
+        // Use today's date, the plan and recent logs to describe progress.
+        var planContext = string.Create(CultureInfo.InvariantCulture, $"Today: {today:yyyy-MM-dd} ({today.DayOfWeek})\n")
+            + (plan is null ? "No active plan." : BuildAdaptationPlanContext(plan));
 
         // Recent logs: newest-first, each routed through the recent-log sanitizer then
         // delimiter-escaped, inside one nonce-delimited spotlight section.

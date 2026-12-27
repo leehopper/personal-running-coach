@@ -107,9 +107,9 @@ public sealed partial class ConversationStreamService(
         // guesses intent (fail-closed); nothing beyond the durable user turn persists.
         MessageIntentOutput? intent = null;
         ErrorFrame? classifyError = null;
+        var today = await contextLoader.GetTodayAsync(userId, ct).ConfigureAwait(false);
         try
         {
-            var today = await contextLoader.GetTodayAsync(userId, ct).ConfigureAwait(false);
             intent = await classifier.ClassifyAsync(today, message, ct).ConfigureAwait(false);
         }
         catch (CoachingLlmException ex)
@@ -148,7 +148,7 @@ public sealed partial class ConversationStreamService(
                 yield break;
 
             default:
-                await foreach (var frame in StreamAnswerAsync(userId, message, clientMessageId, ct)
+                await foreach (var frame in StreamAnswerAsync(userId, today, message, clientMessageId, ct)
                                    .ConfigureAwait(false))
                 {
                     yield return frame;
@@ -169,13 +169,14 @@ public sealed partial class ConversationStreamService(
     /// </summary>
     private async IAsyncEnumerable<IConversationFrame> StreamAnswerAsync(
         Guid userId,
+        DateOnly today,
         string message,
         Guid clientMessageId,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var context = await contextLoader.LoadAnswerContextAsync(userId, clientMessageId, ct).ConfigureAwait(false);
         var composition = await contextAssembler
-            .ComposeForConversationAsync(context.Plan, context.RecentLogs, context.RecentTurns, message, ct)
+            .ComposeForConversationAsync(today, context.Plan, context.RecentLogs, context.RecentTurns, message, ct)
             .ConfigureAwait(false);
 
         var buffer = new StringBuilder();

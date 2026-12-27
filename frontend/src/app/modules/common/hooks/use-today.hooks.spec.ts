@@ -4,17 +4,12 @@ import { toIsoDateOnly } from '~/modules/logging/schemas/workout-log-form.schema
 import { useToday } from './use-today.hooks'
 
 describe('useToday', () => {
-  let visibility: DocumentVisibilityState
-
   beforeEach(() => {
-    visibility = 'visible'
-    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
     vi.useFakeTimers()
   })
 
   afterEach(() => {
     vi.useRealTimers()
-    vi.restoreAllMocks()
     vi.unstubAllEnvs()
   })
 
@@ -47,11 +42,21 @@ describe('useToday', () => {
     vi.setSystemTime(new Date(2026, 5, 12, 22))
     const { result } = renderHook(() => useToday())
 
-    visibility = 'hidden'
     vi.setSystemTime(new Date(2026, 5, 13, 7))
-    visibility = 'visible'
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    expect(toIsoDateOnly(result.current)).toBe('2026-06-13')
+  })
+
+  it('catches up within a minute when waking the device fires no event', () => {
+    vi.setSystemTime(new Date(2026, 5, 12, 22))
+    const { result } = renderHook(() => useToday())
+
+    vi.setSystemTime(new Date(2026, 5, 13, 7))
+    act(() => {
+      vi.advanceTimersByTime(60_000)
     })
 
     expect(toIsoDateOnly(result.current)).toBe('2026-06-13')
