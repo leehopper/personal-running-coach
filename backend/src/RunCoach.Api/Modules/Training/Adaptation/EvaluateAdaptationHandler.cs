@@ -2,9 +2,11 @@ using System.Globalization;
 using JasperFx.Events;
 using Marten;
 using Microsoft.Extensions.Logging;
+using RunCoach.Api.Infrastructure;
 using RunCoach.Api.Infrastructure.Idempotency;
 using RunCoach.Api.Modules.Coaching;
 using RunCoach.Api.Modules.Coaching.Adaptation;
+using RunCoach.Api.Modules.Coaching.Conversation;
 using RunCoach.Api.Modules.Coaching.Models;
 using RunCoach.Api.Modules.Coaching.Models.Structured;
 using RunCoach.Api.Modules.Coaching.Onboarding;
@@ -27,9 +29,9 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// <see cref="IDocumentSession"/> that Wolverine's transactional middleware
 /// commits after the handler returns. The handler runs as a regular Wolverine
 /// handler (NOT an <c>[AggregateHandler]</c>) and never touches
-/// <c>RunCoachDbContext</c> for writes; its only relational access is the
-/// sanctioned read-only <see cref="IWorkoutLogRepository.GetByIdAsync"/> of the
-/// already-committed log.
+/// <c>RunCoachDbContext</c> for writes; its only relational reads are the
+/// already-committed log (<see cref="IWorkoutLogRepository.GetByIdAsync"/>) and the
+/// runner's time zone (<see cref="ILocalDateProvider"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,11 +40,12 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// <item>Idempotency check keyed off <c>WorkoutLogId</c>; on hit return the
 ///   byte-identical prior response, stage nothing.</item>
 /// <item>Read the committed log (user-scoped, read-only).</item>
-/// <item>Off-plan short-circuit: a null prescription snapshot yields a null
-///   <see cref="DeviationResult"/>, record the no-op response so replays
-///   short-circuit, append nothing.</item>
 /// <item>Sanitize the log's free-text and run
 ///   <see cref="ISafetyGate.Classify"/> on the sanitized note + metrics.</item>
+/// <item>Off-plan short-circuit: a null prescription snapshot yields a null
+///   <see cref="DeviationResult"/>. Append the scripted safety message when the
+///   gate raised one, record the no-op response so replays short-circuit, and
+///   leave the plan alone.</item>
 /// <item>Red short-circuits: append ONLY <see cref="SafetySignalRaised"/> with
 ///   the scripted content for the matched category, no LLM, no plan change,
 ///   no signal-state advance.</item>
@@ -60,7 +63,8 @@ namespace RunCoach.Api.Modules.Training.Adaptation;
 /// <item>L2 Green/Amber restructure: compose the adaptation prompt, make exactly
 /// ONE structured-output LLM call (SDK-side retries only), validate via
 ///   <see cref="PlanAdaptationOutputValidator"/>, compute the deterministic diff via
-///   <see cref="RestructureDiffCalculator"/>, then append one
+///   <see cref="RestructureDiffCalculator"/>, reject a measured load increase after a
+///   warning via <see cref="RestructureLoadCheck"/>, then append one
 ///   <see cref="PlanAdaptedFromLog"/> restructure and advance the signal state.</item>
 /// <item>The marker records LAST on every committing path so it persists
 ///   atomically with the appends it memoizes.</item>
@@ -145,6 +149,7 @@ public sealed partial class EvaluateAdaptationHandler
     /// <param name="assembler">Context assembler composing the L2 adaptation prompt (sanitized, nonce-spotlighted).</param>
     /// <param name="llm">Coaching LLM adapter, invoked on the L2 restructure path only.</param>
     /// <param name="idempotency">Idempotency store backed by the same <paramref name="session"/>.</param>
+    /// <param name="localDate">The runner's own date, read only to measure load after a warning.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The flat response envelope surfaced by the create flow.</returns>
@@ -159,6 +164,7 @@ public sealed partial class EvaluateAdaptationHandler
         IContextAssembler assembler,
         ICoachingLlm llm,
         IIdempotencyStore idempotency,
+        ILocalDateProvider localDate,
         ILogger<EvaluateAdaptationHandler> logger,
         CancellationToken ct)
     {
@@ -172,6 +178,7 @@ public sealed partial class EvaluateAdaptationHandler
         ArgumentNullException.ThrowIfNull(assembler);
         ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(idempotency);
+        ArgumentNullException.ThrowIfNull(localDate);
         ArgumentNullException.ThrowIfNull(logger);
 
         // (1) idempotency short-circuit: one adaptation evaluation commits per
@@ -193,13 +200,25 @@ public sealed partial class EvaluateAdaptationHandler
             ?? throw new InvalidOperationException(
                 $"Cannot evaluate adaptation: workout log {cmd.WorkoutLogId} not found for user {cmd.UserId}.");
 
-        // (3) off-plan short-circuit: a null prescription snapshot yields a null
-        //     deviation, no plan stream to adapt, no event, no LLM, no turn.
+        // (3) build the triggering log's detail view ONCE, RAW. The safety gate
+        // scans a separately-sanitized copy; the raw
+        //     detail flows to the L2 assembler, which owns the single sanitization
+        //     pass for the prompt and sanitizes raw input by contract (see
+        //     IContextAssembler.ComposeForAdaptationAsync + its tests). Sanitizing
+        //     here too would double-wrap and triple-escape the note the LLM sees.
+        var detail = LoggedWorkoutDetailMapper.ToLoggedWorkoutDetail(log);
+        var sanitizedForGate = await recentLogSanitizer.SanitizeAsync(detail, ct).ConfigureAwait(false);
+        var safety = safetyGate.Classify(sanitizedForGate.Notes, sanitizedForGate.Metrics);
+
+        // (4) off-plan short-circuit: a null prescription snapshot yields a null
+        //     deviation, so there is no plan change and no LLM. The runner still
+        //     sees the scripted message when the note raised a warning.
         //     The no-op response IS recorded so a replayed submission
         //     short-circuits at step (1); the marker rides this same transaction.
         var deviation = deviationEngine.Evaluate(log);
         if (deviation is null)
         {
+            await AppendOffPlanSafetyMessageAsync(session, cmd, safety, logger, ct).ConfigureAwait(false);
             LogOffPlanNoOp(logger, cmd.WorkoutLogId);
             return RecordAndReturn(idempotency, cmd.WorkoutLogId, AdaptationKind.Absorb);
         }
@@ -210,27 +229,12 @@ public sealed partial class EvaluateAdaptationHandler
         var snapshot = log.Prescription!;
         var planId = snapshot.SourcePlanId;
 
-        // (4) build the triggering log's detail view ONCE, RAW. The safety gate
-        // scans a separately-sanitized copy; the raw
-        //     detail flows to the L2 assembler, which owns the single sanitization
-        //     pass for the prompt and sanitizes raw input by contract (see
-        //     IContextAssembler.ComposeForAdaptationAsync + its tests). Sanitizing
-        //     here too would double-wrap and triple-escape the note the LLM sees.
-        var detail = BuildDetail(log, snapshot);
-        var sanitizedForGate = await recentLogSanitizer.SanitizeAsync(detail, ct).ConfigureAwait(false);
-        var safety = safetyGate.Classify(sanitizedForGate.Notes, sanitizedForGate.Metrics);
-
         // (5) Red short-circuits the whole flow: append ONLY the scripted safety
         //     turn, no LLM, no plan change, no signal-state advance. Safety is
         // never left to LLM self-policing.
         if (safety.Tier == SafetyTier.Red)
         {
-            var content = safety.Category == ReferralCategory.Crisis
-                ? CrisisResponseContent.CrisisResponse
-                : EmergencyResponseContent.EmergencyResponse;
-            session.Events.Append(
-                planId,
-                new SafetySignalRaised(cmd.WorkoutLogId, SafetyTier.Red, safety.Category, content));
+            session.Events.Append(planId, BuildSafetySignal(cmd.WorkoutLogId, safety));
             LogRedShortCircuit(logger, cmd.WorkoutLogId, safety.Category);
             return RecordAndReturn(idempotency, cmd.WorkoutLogId, AdaptationKind.Absorb);
         }
@@ -338,6 +342,7 @@ public sealed partial class EvaluateAdaptationHandler
             assembler,
             llm,
             idempotency,
+            localDate,
             logger,
             ct).ConfigureAwait(false);
     }
@@ -432,6 +437,7 @@ public sealed partial class EvaluateAdaptationHandler
         IContextAssembler assembler,
         ICoachingLlm llm,
         IIdempotencyStore idempotency,
+        ILocalDateProvider localDate,
         ILogger logger,
         CancellationToken ct)
     {
@@ -534,6 +540,28 @@ public sealed partial class EvaluateAdaptationHandler
         // the validated proposal against the projection, never parsed prose.
         var diff = RestructureDiffCalculator.Calculate(output.RestructurePlan!, plan, snapshot.WeekNumber);
 
+        // GATE-BEFORE-INCREASE on the real change. The validator only sees the load change
+        // the model declares, so measure the workouts and targets that would be saved.
+        if (safety.Tier != SafetyTier.Green
+            && RestructureLoadCheck.FindIncrease(
+                diff,
+                snapshot.WeekNumber,
+                FirstDayAhead(plan, snapshot, await localDate.GetTodayAsync(cmd.UserId, ct).ConfigureAwait(false)),
+                plan.MicroWorkoutsByWeek.ContainsKey(snapshot.WeekNumber)) is { } increase)
+        {
+            LogRestructureLoadIncreaseRejected(
+                logger,
+                cmd.WorkoutLogId,
+                planId,
+                safety.Tier,
+                increase.WeekNumber,
+                increase.Measure,
+                increase.IncreaseKm,
+                output.NetLoadDelta);
+            return AdaptationResponseDto.FromError(
+                new PermanentCoachingLlmException(RejectedProposalMessage, null));
+        }
+
         // Staging begins only now that LLM + validate + diff have all succeeded.
         session.Events.Append(
             planId,
@@ -609,33 +637,72 @@ public sealed partial class EvaluateAdaptationHandler
             return;
         }
 
-        var referral = safety.Category == ReferralCategory.Injury
-            ? AmberReferralContent.InjuryReferral
-            : AmberReferralContent.RedSReferral;
-        session.Events.Append(
-            planId,
-            new SafetySignalRaised(workoutLogId, SafetyTier.Amber, safety.Category, referral));
+        session.Events.Append(planId, BuildSafetySignal(workoutLogId, safety));
         LogAmberReferralAppended(logger, workoutLogId, planId, safety.Category);
     }
 
     /// <summary>
-    /// Maps the committed entity into the <see cref="LoggedWorkoutDetail"/> view
-    /// (the WorkoutLog → detail mapping deferred to this consumer). The
-    /// returned detail is RAW (unsanitized): the caller sanitizes a separate copy
-    /// for the safety gate, and the L2 assembler sanitizes this raw detail itself -
-    /// it is the single sanitization owner for the adaptation prompt (see
-    /// <see cref="IContextAssembler.ComposeForAdaptationAsync"/>). Sanitizing once
-    /// here and again in the assembler would double-wrap and triple-escape the note.
+    /// Stages the scripted safety message for a run that is not on the plan. It goes to the current
+    /// plan, where the conversation looks for it. A runner without a plan gets the same words in
+    /// their own chat history. The marker commits with the message, so a retry cannot repeat it.
     /// </summary>
-    private static LoggedWorkoutDetail BuildDetail(WorkoutLog log, WorkoutPrescriptionSnapshot snapshot)
+    private static async Task AppendOffPlanSafetyMessageAsync(
+        IDocumentSession session,
+        EvaluateAdaptationCommand cmd,
+        SafetyClassification safety,
+        ILogger logger,
+        CancellationToken ct)
     {
-        return new LoggedWorkoutDetail(
-            log.OccurredOn,
-            snapshot.WorkoutType.ToString(),
-            log.Distance,
-            log.Duration,
-            WorkoutMetricsProjection.ToDisplayMetrics(log.Metrics),
-            log.Notes);
+        if (safety.Tier == SafetyTier.Green)
+        {
+            return;
+        }
+
+        var signal = BuildSafetySignal(cmd.WorkoutLogId, safety);
+        var profile = await session.LoadAsync<OnboardingView>(cmd.UserId, ct).ConfigureAwait(false);
+        if (profile?.CurrentPlanId is { } currentPlanId)
+        {
+            session.Events.Append(currentPlanId, signal);
+        }
+        else
+        {
+            await session
+                .StartStreamOrAppendAsync<ConversationView>(
+                    cmd.UserId,
+                    new CoachMessagePosted(
+                        cmd.UserId,
+                        ConversationTurnId.DeriveSafetyTurnId(cmd.WorkoutLogId),
+                        signal.Content,
+                        IsErrored: false,
+                        LoggedRun: null),
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        LogOffPlanSafetyMessage(logger, cmd.WorkoutLogId, safety.Tier, safety.Category);
+    }
+
+    /// <summary>Builds the safety event with the scripted words for its tier and category.</summary>
+    private static SafetySignalRaised BuildSafetySignal(Guid workoutLogId, SafetyClassification safety)
+    {
+        var content = (safety.Tier, safety.Category) switch
+        {
+            (SafetyTier.Red, ReferralCategory.Crisis) => CrisisResponseContent.CrisisResponse,
+            (SafetyTier.Red, _) => EmergencyResponseContent.EmergencyResponse,
+            (_, ReferralCategory.Injury) => AmberReferralContent.InjuryReferral,
+            _ => AmberReferralContent.RedSReferral,
+        };
+        return new SafetySignalRaised(workoutLogId, safety.Tier, safety.Category, content);
+    }
+
+    /// <summary>
+    /// The first day of the logged run's week that is still ahead: the day after the run, or today
+    /// when the run was logged late. Above 6 when that week is over.
+    /// </summary>
+    private static int FirstDayAhead(PlanProjectionDto plan, WorkoutPrescriptionSnapshot snapshot, DateOnly today)
+    {
+        var daysSincePlanStart = today.DayNumber - plan.PlanStartDate.DayNumber;
+        return Math.Max(snapshot.DayOfWeek + 1, daysSincePlanStart - ((snapshot.WeekNumber - 1) * 7));
     }
 
     /// <summary>
@@ -781,4 +848,28 @@ public sealed partial class EvaluateAdaptationHandler
         int weekNumber,
         int? proposedWeeklyTargetKm,
         int? resultingWorkoutSumKm);
+
+    [LoggerMessage(
+        EventId = 14,
+        Level = LogLevel.Warning,
+        Message = "Adaptation LLM restructure raises load after a warning workoutLogId={WorkoutLogId} planId={PlanId} gateTier={GateTier} week={WeekNumber}: {Measure} rises by {IncreaseKm} km, declared change {DeclaredKm} km; rejecting the proposal with no restructure staged (the referral persists)")]
+    private static partial void LogRestructureLoadIncreaseRejected(
+        ILogger logger,
+        Guid workoutLogId,
+        Guid planId,
+        SafetyTier gateTier,
+        int weekNumber,
+        string measure,
+        int increaseKm,
+        int declaredKm);
+
+    [LoggerMessage(
+        EventId = 15,
+        Level = LogLevel.Warning,
+        Message = "Safety message appended for off-plan log workoutLogId={WorkoutLogId} tier={Tier} category={Category}: no LLM, no plan change")]
+    private static partial void LogOffPlanSafetyMessage(
+        ILogger logger,
+        Guid workoutLogId,
+        SafetyTier tier,
+        ReferralCategory category);
 }

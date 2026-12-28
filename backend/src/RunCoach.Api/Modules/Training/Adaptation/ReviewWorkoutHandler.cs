@@ -2,6 +2,7 @@ using Marten;
 using RunCoach.Api.Modules.Coaching.Adaptation;
 using RunCoach.Api.Modules.Coaching.Conversation;
 using RunCoach.Api.Modules.Coaching.Onboarding;
+using RunCoach.Api.Modules.Training.Plan.Models;
 using RunCoach.Api.Modules.Training.Workouts;
 using Wolverine;
 using Wolverine.ErrorHandling;
@@ -146,9 +147,17 @@ public sealed partial class ReviewWorkoutHandler
     {
         var log = await workoutLogs.GetByIdAsync(message.UserId, message.WorkoutLogId, ct).ConfigureAwait(false);
         var profile = await session.LoadAsync<OnboardingView>(message.UserId, ct).ConfigureAwait(false);
-        if (log?.Prescription is not { SourcePlanId: var reviewedPlanId }
-            || profile?.CurrentPlanId is not { } currentPlanId
-            || currentPlanId == reviewedPlanId)
+        if (log is null || profile?.CurrentPlanId is not { } currentPlanId)
+        {
+            return;
+        }
+
+        // A run that is not on the plan has no plan of its own. Its message went to the plan that was
+        // current then, which is the previous one if the runner has replaced it since.
+        var reviewedPlan = log.Prescription is { } prescription
+            ? prescription.SourcePlanId
+            : (await session.LoadAsync<PlanProjectionDto>(currentPlanId, ct).ConfigureAwait(false))?.PreviousPlanId;
+        if (reviewedPlan is not { } reviewedPlanId || reviewedPlanId == currentPlanId)
         {
             return;
         }

@@ -48,12 +48,8 @@ public sealed partial class InteractiveConversationProjection : SingleStreamProj
     }
 
     /// <summary>
-    /// Defensive create overload for a stream whose first event is a
-    /// <see cref="CoachMessagePosted"/>. The real product flow always persists
-    /// <see cref="UserMessagePosted"/> durable-first, so a coach-first stream is unreachable today;
-    /// this overload exists only so a non-conforming client (or a future first-class consumer that
-    /// POSTs a confirm ack before any message) seeds <see cref="ConversationView.UserId"/> from the
-    /// event rather than leaving it <see cref="System.Guid.Empty"/> on a projection rebuild.
+    /// Creates the view when the runner's first chat event is a <see cref="CoachMessagePosted"/>.
+    /// This happens when a run logged without a plan raises a safety message before any chat.
     /// </summary>
     /// <param name="event">The stream-creation coach-message event with Marten metadata.</param>
     /// <returns>The initial <see cref="ConversationView"/> for the stream.</returns>

@@ -20,11 +20,11 @@ EF Core saves the log, then the API queues a plan review and answers at once. Wo
 
 An unexpected fault is tried three times and then recorded as failed. A model failure, or an evaluation that runs for ten minutes, is recorded as failed straight away. Neither changes the saved log. Without an API key, a review that needs the model fails this way before any request is sent. A retry with the same idempotency key can start a failed review again without inserting another workout.
 
-If the runner replaces the plan while a review waits, the review leaves the old plan alone and copies any safety message to the current one, because the conversation shows only the current plan's messages. An off-plan log has no prescription to compare. It leaves the plan alone and skips the safety check.
+If the runner replaces the plan while a review waits, the review leaves the old plan alone and copies any safety message to the current one, because the conversation shows only the current plan's messages. An off-plan log has no prescription to compare. It leaves the plan alone.
 
-For a planned workout the gate checks sanitized notes and text metrics. Red triggers a scripted response and stops the review before a model call. Amber adds a referral before escalation, so the runner still sees it when a proposed change fails. Chat also checks safety before classifying a message.
+The gate checks the sanitized notes and text metrics of every logged run, planned or not. Red triggers a scripted response and stops the review before a model call. Amber adds a referral before escalation, so the runner still sees it when a proposed change fails. For an off-plan log the scripted message is the whole response. It goes to the current plan's messages, or to the chat history when there is no plan. Chat also checks safety before classifying a message.
 
-Outside the green tier the validator rejects a proposal that declares an increase in training load. It does not yet compare that declaration with the edited workouts. The handler compares the model’s tier with the result from the gate.
+Outside the green tier the validator rejects a proposal that declares an increase in training load. The handler then measures the change itself and rejects any week that gains running distance. In the current week it also rejects more hard running, or a tempo run turned into intervals. The days still ahead are measured alone too, so a cut to a day that has passed cannot make room for more running. The measure does not cover faster paces. The prompt asks only for no net increase, so a proposal can follow it and still be rejected, which leaves the plan unchanged. The handler compares the model’s tier with the result from the gate.
 
 An on-target run halves the rolling score. A missed key session can trigger a swap with a later day. A swap must avoid back-to-back hard sessions. If the score reaches three or a safe swap is impossible, the handler can ask Claude for a revised week.
 
